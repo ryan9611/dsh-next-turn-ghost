@@ -1,0 +1,51 @@
+# DSH Next-Turn Ghost
+
+Let the conversation's **own model** predict what you are likely to type next and show it as gray ghost text in the empty DeepSeek Harness composer. It is produced in the same model response: no second inference, auxiliary model route, local weights, API key, telemetry, or external endpoint.
+
+## Use
+
+- After a completed, settled assistant reply, the empty composer can show one faint suggestion.
+- Press `Tab`, `Shift+Tab` is untouched, or click `Tab ↹` to turn the suggestion into real editable draft text. It is never sent automatically.
+- Typing covers the ghost while your draft is non-empty. Delete everything back to an empty draft and the suggestion returns; it is not permanently dismissed by typing.
+- `Esc` dismisses the suggestion for that assistant turn. Accepting it or starting another turn also retires it; a new assistant response gets a new suggestion slot.
+- IME composition is never intercepted. Only editable focus inside the active composer accepts keys.
+
+## Requirements and scope
+
+- DeepSeek Harness Web/Desktop `>=0.3.0-rc.4 <0.4.0`; Node 22+ for development tests.
+- The convention is emitted only for ordinary user-facing conversations (including user-facing rewind branches). Subagents, delegated descendants, and side conversations are excluded by the Host.
+- The model is instructed to omit the hidden hint for structured JSON/schema output, machine-only responses, pure tool calls, and non-conversational jobs. If a model omits or truncates it, that turn simply has no ghost text; normal output is unaffected.
+- The plugin targets DSH's Markdown chat renderer. Raw session logs and non-Markdown API consumers can still see the trailing reference definition; do not treat the prediction as secret.
+- Predictions add a few output tokens to a main reply. No extra billed request is made by the plugin.
+
+## Install from Discover
+
+Add the publisher's index source under **Plugins → Discover → Add index source**, then install **Next-Turn Ghost**. DSH reads the validated format-1 index, pins the listed version, and mounts the Host and Client halves.
+
+## Configure
+
+The optional row config can disable the Host instruction or change its soft length target:
+
+```yaml
+- id: dsh-next-turn-ghost
+  config:
+    enabled: true
+    maxPredictionChars: 140
+```
+
+`enabled: false` removes the instruction from subsequent assemblies and sends a retirement notice. `maxPredictionChars` is clamped to 20–300. The plugin can also be disabled as a whole under **Plugins → Installed**.
+
+## Remove and cleanup
+
+Uninstall or disable the plugin in **Plugins → Installed**. This removes the system-prompt section and client overlay.
+
+Historical HTML comments from pre-release `0.1.0` are hidden by the current client. To rewrite them permanently, fully quit DSH and run `node cleanup-history.mjs --apply --include-active`; the tool preserves multi-frame zstd session logs, creates backups, and refuses to rewrite while the live DSH app is running. Current releases emit an unrendered CommonMark reference definition, not visible HTML.
+
+## Development
+
+```bash
+npm test
+npm pack --dry-run
+```
+
+CI runs the tests on Node 22 and 24. The source snapshot also contains the build/publish tool and history-cleanup tests. License: MIT.

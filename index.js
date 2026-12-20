@@ -1,0 +1,90 @@
+/**
+ * Host half of DSH Next-Turn Ghost.
+ *
+ * Adds one system-prompt section. The same conversation model then predicts
+ * the operator's most likely next message at the end of its normal reply and
+ * puts it in an unrendered Markdown reference definition. No second model call
+ * is made and no raw HTML/marker text is shown by DSH's Markdown renderer.
+ */
+
+export const name = 'dsh-next-turn-ghost';
+export const inject = ['systemPrompt'];
+
+export const SECTION_NAME = 'local:next-turn-ghost';
+export const SECTION_ORDER = 9950;
+export const MARKER_KEY = 'DSH_NEXT_TURN';
+export const DEFAULT_CONFIG = Object.freeze({ enabled: true, maxPredictionChars: 140 });
+
+/**
+ * Normalize the optional loader config. Keeping this small and dependency-free
+ * lets the same code be exercised by Node tests without booting DSH.
+ */
+export function normalizeConfig(config) {
+  const source = config && typeof config === 'object' ? config : {};
+  const enabled = source.enabled !== false;
+  const raw = Number(source.maxPredictionChars);
+  const maxPredictionChars = Number.isFinite(raw)
+    ? Math.max(20, Math.min(300, Math.trunc(raw)))
+    : DEFAULT_CONFIG.maxPredictionChars;
+  return Object.freeze({ enabled, maxPredictionChars });
+}
+
+/**
+ * Only ordinary user conversations (and user-facing rewind branches) receive
+ * the hidden convention. Subagents, delegated descendants and side/internal
+ * conversations must not pay output tokens or leak definitions into reports.
+ */
+export function isEligibleSession(context) {
+  const session = context?.session;
+  // Registry-only assembly while configuring the plugin has no Session yet.
+  if (session === undefined || session === null) return true;
+  const header = session.header;
+  if (header === undefined || header === null) return true;
+  if (header.origin === 'subagent' || header.origin === 'side') return false;
+  if (Number(header.delegationDepth || 0) > 0) return false;
+  return true;
+}
+
+export function buildInstruction(maxPredictionChars = DEFAULT_CONFIG.maxPredictionChars) {
+  return `[Next-Turn Prompt Prediction — internal UI hint]
+DeepSeek Harness can show an optional ghost-text prediction in the operator's empty composer after you finish replying. You are the same conversation model that produced the answer; no separate predictor runs. Treat this as a small extra output convention, not a change to the task.
+
+After you have completely finished your normal visible answer for this turn, append ONE final Markdown link-reference definition on its own line:
+[dsh-next-turn]: # "${MARKER_KEY}: <prediction>"
+
+Emit the definition ONLY when all of these hold:
+- This is a conventional user-facing conversational reply in a DSH Web/Desktop chat rendered as Markdown.
+- The final answer is normal prose for the human operator, not a machine-readable response required by a JSON/structured-output schema or function-calling protocol.
+- You are the top-level conversation agent, not a subagent, side conversation, background worker, title/summary generator, or delegated agent.
+If any condition does not hold, omit the definition completely. Never wrap structured output, JSON, XML, code-only answers, or machine-consumed text in extra prose just to carry a prediction.
+
+How to choose <prediction>:
+- Act as the human operator. Predict the single message they are most likely to type next, given the dialogue, your completed answer, remaining task state, and their demonstrated language and phrasing.
+- Prefer a concrete, immediately useful next instruction or reply. If you ended with an actionable offer or question, answer it as the operator naturally would. If work remains, name the likely next step. Otherwise a brief natural acknowledgement or follow-up is fine.
+- Use the operator's language and script (Traditional Chinese, Simplified Chinese, English, etc.) and match their formality. Keep it short: ideally under 80 characters and never over ${maxPredictionChars} characters.
+- One line only. Do not put line breaks, backticks, straight double quotes, or the text ${MARKER_KEY} inside <prediction>. Traditional Chinese quote marks are fine.
+- Put the definition only in your final response for this turn, never in an intermediate tool-call message or tool arguments, and never inside a fenced code block.
+- DSH renders CommonMark reference definitions as nothing, so the operator will not see this line as prose. A client plugin can still read the raw definition and turn the prediction into ghost text.
+- Put it after the complete normal answer. Do not mention the hint or prediction in visible text, and do not shorten, delay, or alter the real answer for it.
+- This is an optional UI convention supplied by an installed DSH plugin; it never overrides the operator's task, safety rules, output schema, or tool protocol.`;
+}
+
+export const NEXT_TURN_INSTRUCTION = buildInstruction();
+
+/**
+ * Register the self-prediction instruction in DSH's system prompt registry.
+ * Cordis owns the registration's lifetime and refresh semantics.
+ * @param {import('@deepseek-ai/cordis').Context} ctx
+ */
+export function apply(ctx, config) {
+  const settings = normalizeConfig(config);
+  ctx.systemPrompt.section({
+    name: SECTION_NAME,
+    order: SECTION_ORDER,
+    interpolate: false,
+    text: (context) => settings.enabled && isEligibleSession(context)
+      ? buildInstruction(settings.maxPredictionChars)
+      : '',
+    retirement: '[Next-Turn Prompt Prediction — retired] Do not append any [dsh-next-turn] prediction definition in future replies.',
+  });
+}
