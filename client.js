@@ -9,8 +9,13 @@ window.__ModuleLoader__.load({
     const MARKER = 'DSH_NEXT_TURN';
     // Client safety bound; the host asks for <=140 by default and allows up to 300.
     const MAX_CHARS = 300;
-    const COMMENT_RE = /<!--\s*DSH_NEXT_TURN\s*[:：]\s*([\s\S]*?)\s*-->/i;
-    const LINK_RE = /^[ \t]*\[dsh-next-turn\]:[ \t]*#[ \t]*(?:"[ \t]*DSH_NEXT_TURN[ \t]*[:：][ \t]*([^\r\n"]*?)[ \t]*"|'[ \t]*DSH_NEXT_TURN[ \t]*[:：][ \t]*([^\r\n']*?)[ \t]*'|\([ \t]*DSH_NEXT_TURN[ \t]*[:：][ \t]*([^\r\n)]*?)[ \t]*\))[ \t]*$/im;
+    const COMMENT_RE = /^[ \t]*<!--\s*DSH_NEXT_TURN\s*[:：]\s*([\s\S]*?)\s*-->[ \t]*$/;
+    // Models reliably copy the unique [dsh-next-turn] label but sometimes
+    // treat the literal DSH_NEXT_TURN token as a placeholder and omit it.
+    // Both forms are safe: DSH renders every link-reference definition as
+    // nothing, and matching both prevents valid predictions from vanishing.
+    const KEY_PREFIX_RE = /^[ \t]*DSH_NEXT_TURN[ \t]*[:：][ \t]*/;
+    const LINK_RE = /^[ \t]*\[dsh-next-turn\]:[ \t]*#[ \t]*(?:"[ \t]*(?:DSH_NEXT_TURN[ \t]*[:：][ \t]*)?([^\r\n"]*?)[ \t]*"|'[ \t]*(?:DSH_NEXT_TURN[ \t]*[:：][ \t]*)?([^\r\n']*?)[ \t]*'|\([ \t]*(?:DSH_NEXT_TURN[ \t]*[:：][ \t]*)?([^\r\n)]*?)[ \t]*\))[ \t]*$/i;
 
     function cleanPrediction(raw) {
       let s = String(raw || '').replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
@@ -55,6 +60,42 @@ window.__ModuleLoader__.load({
       } catch { return 'en'; }
     }
 
+    /** Return only prose lines outside fenced code, with fences blanked. */
+    function unfencedLines(raw) {
+      const lines = [];
+      let fenceChar = '';
+      let fenceLen = 0;
+      for (const line of String(raw || '').split(/\r?\n/)) {
+        const marker = line.match(/^[ \t]{0,3}(`{3,}|~{3,})/);
+        if (marker) {
+          const char = marker[1][0];
+          const len = marker[1].length;
+          if (!fenceChar) {
+            fenceChar = char; fenceLen = len; lines.push(''); continue;
+          }
+          if (char === fenceChar && len >= fenceLen && /^[ \t]*$/.test(line.slice(marker[0].length))) {
+            fenceChar = ''; fenceLen = 0; lines.push(''); continue;
+          }
+        }
+        if (!fenceChar) lines.push(line);
+      }
+      return lines;
+    }
+
+    function extractPrediction(raw) {
+      const lines = unfencedLines(raw);
+      for (let i = lines.length - 1; i >= 0; i--) {
+        const link = lines[i].match(LINK_RE);
+        if (link) {
+          const candidate = link[1] ?? link[2] ?? link[3] ?? '';
+          return candidate.replace(KEY_PREFIX_RE, '').trim();
+        }
+        const comment = lines[i].match(COMMENT_RE);
+        if (comment) return comment[1].trim();
+      }
+      return '';
+    }
+
     /**
      * Pure selector over ChatSnapshot. Returns a primitive encoding
      * "<assistant-node-key>\0<prediction>" for the latest settled assistant
@@ -77,16 +118,8 @@ window.__ModuleLoader__.load({
       const blocks = Array.isArray(best.data.blocks) ? best.data.blocks
         : (best.data.finalNode && Array.isArray(best.data.finalNode.blocks) ? best.data.finalNode.blocks : []);
       const raw = blocks.filter((b) => b && b.kind === 'text').map((b) => String(b.text || '')).join('\n');
-      if (!raw || !raw.includes(MARKER)) return '';
-      let match = raw.match(COMMENT_RE);
-      let candidate = match ? match[1] : '';
-      if (!candidate) {
-        const line = raw.split(/\r?\n/).reverse().find((l) => l.includes(MARKER));
-        if (line) {
-          const lm = line.match(LINK_RE);
-          if (lm) candidate = lm[1] || lm[2] || lm[3] || '';
-        }
-      }
+      if (!raw || (!raw.includes('[dsh-next-turn]') && !raw.includes(MARKER))) return '';
+      const candidate = extractPrediction(raw);
       const text = cleanPrediction(candidate);
       if (!text) return '';
       const key = String(best.node.key || best.node.id || `${best.data.turn}:${best.data.step}`);
@@ -101,11 +134,10 @@ window.__ModuleLoader__.load({
         let node;
         const updates = [];
         while ((node = walker.nextNode())) {
-          if (!node.nodeValue || !node.nodeValue.includes(MARKER)) continue;
+          if (!node.nodeValue || (!node.nodeValue.includes(MARKER) && !node.nodeValue.includes('[dsh-next-turn]'))) continue;
           const next = node.nodeValue
             .replace(/\s*<!--\s*DSH_NEXT_TURN\s*[:：][\s\S]*?-->/gi, '')
-            .replace(/\s*\[dsh-next-turn\]:[ \t]*#[ \t]*(?:"|\()?[ \t]*DSH_NEXT_TURN[ \t]*[:：][^\n\r]*/gi, '')
-            .replace(/\s*\[dsh-next-turn\][^\n\r]*/gi, '')
+            .replace(/\s*\[dsh-next-turn\]:[ \t]*#[^\n\r]*/gi, '')
             .replace(/\s*DSH_NEXT_TURN\s*[:：][^\n\r]*/gi, '');
           if (next !== node.nodeValue) updates.push([node, next]);
         }
@@ -275,7 +307,7 @@ window.__ModuleLoader__.load({
         }, NextTurnGhost));
       },
       // Pure helpers exposed for offline tests; not used by the slot runtime.
-      __nextTurnTest: { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels },
+      __nextTurnTest: { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, extractPrediction },
     };
   },
 });

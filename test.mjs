@@ -97,6 +97,11 @@ assert.equal(encodeLatestPrediction(snap(settled, {
 assert.equal(encodeLatestPrediction(snap({ ...settled, data: { ...settled.data, blocks: [{ kind: 'tool-call', text: '<!-- DSH_NEXT_TURN: fake -->' }] } })), '');
 assert.equal(encodeLatestPrediction(snap({ ...settled, data: { ...settled.data, blocks: [{ kind: 'text', text: "[dsh-next-turn]: # 'DSH_NEXT_TURN: single quoted'" }] } })), 'assistant:turn7:step2\u0000single quoted');
 assert.equal(encodeLatestPrediction(snap({ ...settled, data: { ...settled.data, blocks: [{ kind: 'text', text: 'Answer.\n\n[dsh-next-turn]: # "DSH_NEXT_TURN: 「那開始吧」"' }] } })), 'assistant:turn7:step2\u0000「那開始吧」');
+// Observed in a long V4.1 Max conversation: the model copied the unique label
+// and prediction but treated the DSH_NEXT_TURN token as a placeholder.
+assert.equal(encodeLatestPrediction(snap({ ...settled, data: { ...settled.data, blocks: [{ kind: 'text', text: 'Chrome 裡的對話已保留；四張原圖已移入專案。\n\n[dsh-next-turn]: # "好，幫我開網站看看實際效果。"' }] } })), 'assistant:turn7:step2\u0000好，幫我開網站看看實際效果。');
+assert.equal(encodeLatestPrediction(snap({ ...settled, data: { ...settled.data, blocks: [{ kind: 'text', text: 'Normal answer.\n\n```markdown\n[dsh-next-turn]: # "DSH_NEXT_TURN: a documentation example"\n```' }] } })), '', 'examples inside fenced code are not predictions');
+assert.equal(encodeLatestPrediction(snap({ ...settled, data: { ...settled.data, blocks: [{ kind: 'text', text: "Normal answer.\n\n```markdown\n[dsh-next-turn]: # 'not closed until EOF'" }] } })), '', 'an unclosed example fence is not a prediction');
 assert.equal(cleanPrediction('  “好，請幫我重新啟動測試。”  '), '好，請幫我重新啟動測試。');
 assert.equal(cleanPrediction('N/A'), '');
 assert.equal(cleanPrediction('x'.repeat(500)).length, 300);
