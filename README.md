@@ -22,6 +22,14 @@ Let the conversation's **own model** predict what you are likely to type next an
 
 Add the publisher's index source under **Plugins → Discover → Add index source**, then install **Next-Turn Ghost**. DSH reads the validated format-1 index, pins the listed version, and mounts the Host and Client halves.
 
+For this repository, paste:
+
+```text
+https://github.com/ryan9611/dsh-next-turn-ghost
+```
+
+The root `index.json` is a format-1 market index pinned to an immutable package commit, so installation does not require an npm publication. A prebuilt `dsh-next-turn-ghost-0.2.0.tgz` is also attached to the [v0.2.0 GitHub Release](https://github.com/ryan9611/dsh-next-turn-ghost/releases/tag/v0.2.0).
+
 ## Configure
 
 The optional row config can disable the Host instruction or change its soft length target:
