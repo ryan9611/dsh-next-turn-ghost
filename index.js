@@ -7,6 +7,7 @@
  * is made and no raw HTML/marker text is shown by DSH's Markdown renderer.
  */
 import z from '@deepseek-ai/schemastery'
+export { messageFeatures, scanStyleBootstrap } from './style-bootstrap.mjs'
 
 export const name = 'dsh-next-turn-ghost';
 export const inject = ['systemPrompt'];

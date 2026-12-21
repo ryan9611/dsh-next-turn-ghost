@@ -171,3 +171,7 @@ Public releases begin at **v0.2.0**. The `0.1.x` entries were local prototype it
 
 ## v0.12.0-preview.1
 - Adds quick style onboarding (short/long, action/discussion, technical/plain) with bounded 3-signal prior and numeric historical bootstrap import with sqrt/max-8 bounded prior. Aggregate JSON importer is opt-in; official sessionQuery automatic scanner is NOT yet wired. Preview only; submission remains on stable v0.11.0.
+
+## v0.12.0-preview.2
+- Adds Host export `scanStyleBootstrap(sessionQuery)` over official listSessions/readSession; excludes subagent/side/delegation, malformed reads, non-user events, relayed system prompts, <2 and >4000 char messages; numeric mean/stats only. Fake official-corpus tests verify no raw text appears.
+- Still preview: scanner is an importable Host service helper, not yet wired to a one-click Client button or automatic JSON file transfer.

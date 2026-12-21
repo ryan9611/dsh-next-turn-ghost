@@ -284,3 +284,43 @@ assert.match(settingsLabels('zh-TW').enabledTitle, /啟用下一句預測/);
 assert.match(settingsLabels('en-US').enabledTitle, /Enable next-turn predictions/);
 assert.match(settingsLabels('zh-TW').reset, /恢復預設值/);
 console.log('dsh-next-turn-ghost tests passed');
+{
+  const calls = [];
+  const query = {
+    async listSessions() {
+      return [
+        { header: { id: 'ok' } }, { header: { id: 'sub', origin: 'subagent' } },
+        { header: { id: 'side', origin: 'side' } }, { header: { id: 'deep', delegationDepth: 2 } },
+        { header: { id: 'broken' } }, { header: { id: 'empty' } },
+      ];
+    },
+    async readSession(id) {
+      calls.push(id);
+      if (id === 'broken') throw new Error('corrupt');
+      if (id === 'ok') return { header: { id }, events: [
+        { type: 'user/message', time: 10, data: { content: [{ type: 'text', text: '幫我跑 SECRET_VALUE 測試？' }] } },
+        { type: 'assistant/message', time: 11, data: { content: [{ type: 'text', text: 'PRIVATE_ASSISTANT' }] } },
+        { type: 'user/message', time: 12, data: { content: [{ type: 'text', text: '先更新文件' }] } },
+        { type: 'user/message', time: 13, data: { content: [{ type: 'text', text: 'Agent lead sent a message: relayed instructions' }] } },
+        { type: 'user/message', time: 14, data: { content: [{ type: 'text', text: 'x' }] } },
+        { type: 'user/message', time: 15, data: { content: [{ type: 'text', text: 'A'.repeat(4001) }] } },
+        { type: 'tool/result', time: 16, data: { content: [{ type: 'text', text: 'PRIVATE_TOOL_RESULT' }] } },
+      ] };
+      return { header: { id }, events: [] };
+    },
+  };
+  const result = await host.scanStyleBootstrap(query, { maxSessions: 20 });
+  assert.deepEqual(calls, ['ok', 'broken', 'empty'], 'subagent/side/delegated sessions are never read');
+  assert.equal(result.messageCount, 2);
+  assert.equal(result.stats.skippedOrigin, 4, 'three excluded sessions plus one relayed message');
+  assert.equal(result.stats.skippedShort, 1);
+  assert.equal(result.stats.skippedLong, 1);
+  assert.equal(result.stats.skippedError, 1);
+  assert.deepEqual(Object.keys(result.mean), ['concise', 'action', 'question', 'technical']);
+  const serialized = JSON.stringify(result);
+  assert.ok(!serialized.includes('SECRET_VALUE') && !serialized.includes('PRIVATE') && !serialized.includes('先更新'));
+  const none = await host.scanStyleBootstrap(query, { maxMessages: 0 });
+  assert.equal(none.messageCount, 0);
+  await assert.rejects(() => host.scanStyleBootstrap({}), /sessionQuery service required/);
+}
+console.log('sessionQuery style-bootstrap scanner tests passed');
