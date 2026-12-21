@@ -175,3 +175,7 @@ Public releases begin at **v0.2.0**. The `0.1.x` entries were local prototype it
 ## v0.12.0-preview.2
 - Adds Host export `scanStyleBootstrap(sessionQuery)` over official listSessions/readSession; excludes subagent/side/delegation, malformed reads, non-user events, relayed system prompts, <2 and >4000 char messages; numeric mean/stats only. Fake official-corpus tests verify no raw text appears.
 - Still preview: scanner is an importable Host service helper, not yet wired to a one-click Client button or automatic JSON file transfer.
+
+## v0.12.0-preview.3
+- Fix accepted ghost lifecycle: Tab/Right/badge insertion no longer retires the prediction; non-empty inserted draft hides it naturally and deleting the draft restores the same suggestion. Esc/new assistant turn still retire. Regression tests cover acceptance then delete/restore.
+- Still preview; one-click Host-to-Client history bridge remains pending.

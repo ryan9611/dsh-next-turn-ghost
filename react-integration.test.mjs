@@ -107,7 +107,10 @@ function mountGhost(overrides = {}) {
   });
   assert.ok(tabEvent.defaultPrevented);
   assert.equal(t.calls.at(-1).text, '幫我測下一步');
-  assert.equal(t.ghost(), null);
+  await t.update({ input: { draft: '幫我測下一步', phase: 'plain', attachmentIds: [] } });
+  assert.equal(t.ghost(), null, 'real inserted draft covers the ghost');
+  await t.update({ input: { draft: '', phase: 'plain', attachmentIds: [] } });
+  assert.equal(t.ghost().textContent, '幫我測下一步', 'deleting accepted text restores the same suggestion');
   await t.cleanup();
 }
 
@@ -128,7 +131,7 @@ function mountGhost(overrides = {}) {
     t.editable.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
   });
   assert.equal(t.calls.length, 1);
-  assert.equal(t.ghost(), null);
+  assert.ok(t.ghost(), 'acceptance no longer permanently retires the key');
   await t.cleanup();
 }
 
@@ -155,7 +158,11 @@ function mountGhost(overrides = {}) {
   await press('ArrowUp'); assert.equal(t.ghost().textContent, '先發版');
   await press('Tab');
   assert.equal(t.calls.at(-1).text, '先發版');
+  assert.ok(t.ghost(), 'accepted candidate remains until draft covers it');
+  await t.update({ input: { draft: '先發版', phase: 'plain', attachmentIds: [] } });
   assert.equal(t.ghost(), null);
+  await t.update({ input: { draft: '', phase: 'plain', attachmentIds: [] } });
+  assert.ok(t.ghost());
   await t.cleanup();
 }
 
@@ -206,7 +213,7 @@ function mountGhost(overrides = {}) {
     t.editable.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
   });
   assert.equal(t.calls.at(-1)?.text, '幫我測下一步', 'Tab must insert after a stale composition was cleaned up');
-  assert.equal(t.ghost(), null);
+  assert.ok(t.ghost());
   await t.cleanup();
 }
 

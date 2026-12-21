@@ -949,7 +949,6 @@ window.__ModuleLoader__.load({
           if (ok) {
             acceptedDraftRef.current = prediction;
             rememberAcceptance(selectedIndex, predictions, personalizationEnabled);
-            setRetiredKey(activeKey);
           }
           return ok;
         } catch (error) {
@@ -1003,7 +1002,6 @@ window.__ModuleLoader__.load({
             event.stopPropagation();
             acceptedDraftRef.current = prediction;
             rememberAcceptance(selectedIndex, predictions, personalizationEnabled);
-            setRetiredKey(activeKey);
           } catch (error) {
             console.warn('[dsh-next-turn-ghost] composer insertion failed', error);
           }
