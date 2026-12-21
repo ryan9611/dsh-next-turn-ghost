@@ -58,9 +58,11 @@
       "versions": [
         {
           "version": "0.12.0-preview.2",
-          "publishTimestamp": 1797857389,
+          "publishTimestamp": 1797857393,
           "source": {
-            "type": "npm"
+            "type": "git",
+            "url": "https://github.com/ryan9611/dsh-next-turn-ghost",
+            "commit": "7b46ae0dad8cc52af776a6d2defb5eb7a8b4cfb4"
           },
           "engines": {
             "dsh": ">=0.3.0-rc.4 <0.4.0"
