@@ -33,8 +33,9 @@ assert.match(section.text({ session: { header: { origin: 'rewind' } } }), /Next-
 let tuned = null;
 host.apply({ systemPrompt: { section(s) { tuned = s; } } }, { enabled: true, maxPredictionChars: 999 });
 assert.match(tuned.text(ordinaryContext), /never over 300 characters/, 'length setting is bounded');
-assert.deepEqual(host.normalizeConfig({ enabled: false, maxPredictionChars: 12 }), { enabled: false, maxPredictionChars: 20, showKeyHint: true });
-assert.deepEqual(host.normalizeConfig({ maxPredictionChars: 'wat', showKeyHint: false }), { enabled: true, maxPredictionChars: 140, showKeyHint: false });
+assert.deepEqual(host.normalizeConfig({ enabled: false, maxPredictionChars: 12 }), { enabled: false, maxPredictionChars: 20, showKeyHint: true, acceptKey: 'Tab' });
+assert.deepEqual(host.normalizeConfig({ maxPredictionChars: 'wat', showKeyHint: false, acceptKey: 'Right' }), { enabled: true, maxPredictionChars: 140, showKeyHint: false, acceptKey: 'Right' });
+assert.equal(host.normalizeConfig({ acceptKey: 'F13' }).acceptKey, 'Tab');
 let off = null;
 host.apply({ systemPrompt: { section(s) { off = s; } } }, { enabled: false });
 assert.equal(off.text(ordinaryContext), '', 'disabled removes the instruction from new assemblies');
@@ -69,12 +70,12 @@ const plugin = moduleRecord.factory((name) => {
   assert.equal(name, 'react');
   return fakeReact;
 });
-const { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, settingsLabels, clampLength, extractPrediction, layoutFromRects } = plugin.__nextTurnTest;
+const { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, extractPrediction, layoutFromRects } = plugin.__nextTurnTest;
 
 const registrations = [];
 const formEffects = [];
 const fakeForm = {
-  getSnapshot: () => ({ status: 'ready', value: { enabled: true, maxPredictionChars: 140, showKeyHint: true }, writable: true, revision: 1 }),
+  getSnapshot: () => ({ status: 'ready', value: { enabled: true, maxPredictionChars: 140, showKeyHint: true, acceptKey: 'Tab' }, writable: true, revision: 1 }),
   subscribe: () => () => {},
   set: async (field, value) => { formEffects.push(['set', field, value]); return true; },
   unset: async (field) => { formEffects.push(['unset', field]); return true; },
@@ -105,7 +106,7 @@ assert.equal(await settingsInjected.setGhostField('enabled', false), true);
 assert.equal(await settingsInjected.resetGhostSettings(), true);
 assert.deepEqual(formEffects, [
   ['set', 'enabled', false],
-  ['unset', 'enabled'], ['unset', 'maxPredictionChars'], ['unset', 'showKeyHint'],
+  ['unset', 'enabled'], ['unset', 'maxPredictionChars'], ['unset', 'showKeyHint'], ['unset', 'acceptKey'],
 ]);
 
 const settled = {
@@ -200,6 +201,10 @@ assert.equal(composerLabels('zh-TW').badge, 'Tab ↹');
 assert.match(composerLabels('zh-TW').title, /Esc 收起/);
 assert.match(composerLabels('en-US').accept, /Accept next-turn prediction/);
 assert.match(composerLabels(undefined).title, /Esc to dismiss/);
+assert.match(composerLabels('zh-TW', 'Right').title, /→ 採納預測/);
+assert.equal(composerLabels('en-US', 'Right').badge, '→');
+assert.equal(normalizeAcceptKey('Right'), 'Right');
+assert.equal(normalizeAcceptKey('anything'), 'Tab');
 assert.equal(clampLength(2), 20);
 assert.equal(clampLength(999), 300);
 assert.equal(clampLength('oops'), 140);

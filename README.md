@@ -39,6 +39,7 @@ Open **Settings → Next-Turn Ghost** (also linked from the plugin's row under *
 - Enable or disable next-turn predictions. Disabling withdraws the Host instruction for future assemblies and immediately hides existing ghost text in this client.
 - Set the soft prediction length limit from 20 to 300 characters, with quick presets 80 / 140 / 220.
 - Show or hide the acceptance keycap on wide composers; `Tab` and `Esc` continue to work when the keycap is hidden.
+- Choose `Tab` (default) or the bare `→` Right Arrow as the acceptance key; the keycap and accessible label follow the selected key. Modified keys and IME composition are never captured.
 - Restore defaults clears all profile overrides.
 
 Settings use DSH's official ConfigForms-backed Config schema and are written live; loading, read-only, rejected, and failed-save states are shown in the page. The same fields can still be set in profile YAML:
@@ -49,6 +50,7 @@ Settings use DSH's official ConfigForms-backed Config schema and are written liv
     enabled: true
     maxPredictionChars: 140
     showKeyHint: true
+    acceptKey: Tab
 ```
 
 `enabled: false` removes the instruction from subsequent assemblies and sends a retirement notice. `maxPredictionChars` accepts whole numbers 20–300 and `showKeyHint` is boolean. The plugin can also be disabled as a whole under **Plugins → Installed**.

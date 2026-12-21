@@ -52,8 +52,16 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function composerLabels(locale) {
+    function normalizeAcceptKey(value) {
+      return value === 'Right' ? 'Right' : 'Tab';
+    }
+
+    function composerLabels(locale, acceptKey = 'Tab') {
       const zh = /^zh(?:-|_|$)/i.test(String(locale || ''));
+      const key = normalizeAcceptKey(acceptKey);
+      if (key === 'Right') return zh
+        ? { accept: '按 → 採納下一句預測', title: '→ 採納預測；Esc 收起', badge: '→' }
+        : { accept: 'Accept next-turn prediction with →', title: '→ to accept · Esc to dismiss', badge: '→' };
       return zh
         ? { accept: '採納下一句預測', title: 'Tab 採納預測；Esc 收起', badge: 'Tab ↹' }
         : { accept: 'Accept next-turn prediction', title: 'Tab to accept · Esc to dismiss', badge: 'Tab ↹' };
@@ -66,6 +74,7 @@ window.__ModuleLoader__.load({
         enabledTitle: 'Enable next-turn predictions', enabledDesc: 'When off, new replies are not asked for a prediction and existing ghost text hides immediately.',
         lengthTitle: 'Prediction length limit', lengthDesc: 'Soft limit sent to the conversation model. Displayed output is always bounded to 300 characters.',
         characters: 'characters', keyHintTitle: 'Show the acceptance keycap', keyHintDesc: 'Show Tab ↹ beside a ghost suggestion on wide composers. Tab still accepts when the keycap is hidden.',
+        acceptTitle: 'Acceptance key', acceptDesc: 'Key that turns the ghost suggestion into editable draft text without sending.', acceptTab: 'Tab (recommended)', acceptRight: '→ Right arrow',
         reset: 'Restore defaults', resetDesc: 'Clear all overrides for this plugin and inherit its defaults.',
         loading: 'Loading settings…', unavailable: 'This profile does not expose the plugin settings form.', readonly: 'Settings are read-only in this window.',
         rejected: 'The Host refused the change. Check the value and try again.', failed: 'Could not save the setting. Check the Host connection.',
@@ -76,6 +85,7 @@ window.__ModuleLoader__.load({
         enabledTitle: '啟用下一句預測', enabledDesc: '關閉後，新回覆不再收到預測指示，目前既有的灰字也會立即隱藏。',
         lengthTitle: '預測長度上限', lengthDesc: '寫入模型指示的軟性上限；畫面輸出仍一律限制在 300 字元內。',
         characters: '字元', keyHintTitle: '顯示採納鍵帽', keyHintDesc: '寬版輸入框建議右側顯示 Tab ↹。鍵帽收起時 Tab 快捷仍有效。',
+        acceptTitle: '採納按鍵', acceptDesc: '把灰字建議插入成可編輯草稿、不直接送出的按鍵。', acceptTab: 'Tab（推薦）', acceptRight: '→ 右方向鍵',
         reset: '恢復預設值', resetDesc: '清除這個外掛在本 profile 的全部覆寫值。',
         loading: '正在讀取設定…', unavailable: '目前 profile 沒有提供此外掛的設定表單。', readonly: '這個視窗的設定為唯讀。',
         rejected: 'Host 拒絕了這次修改，請確認數值後再試。', failed: '儲存設定失敗，請檢查 Host 連線。',
@@ -198,6 +208,7 @@ window.__ModuleLoader__.load({
       const currentLength = clampLength(value.maxPredictionChars ?? 140);
       const enabled = value.enabled !== false;
       const showKeyHint = value.showKeyHint !== false;
+      const acceptKey = normalizeAcceptKey(value.acceptKey);
       const [lengthDraft, setLengthDraft] = useState(String(currentLength));
       const [busy, setBusy] = useState('');
       const [error, setError] = useState('');
@@ -306,6 +317,21 @@ window.__ModuleLoader__.load({
           ),
           toggle('showKeyHint', showKeyHint)
         ),
+        h('div', { style: SETTINGS_STYLE.card },
+          h('div', { style: SETTINGS_STYLE.copy },
+            h('div', { style: SETTINGS_STYLE.label }, labels.acceptTitle),
+            h('div', { style: SETTINGS_STYLE.desc }, labels.acceptDesc)
+          ),
+          h('select', {
+            value: acceptKey, disabled, 'aria-label': labels.acceptTitle,
+            'data-dsh-next-turn-setting': 'acceptKey',
+            onChange: event => { void commit('acceptKey', event.target.value); },
+            style: { ...SETTINGS_STYLE.input, width: 'auto', padding: '0 8px', textAlign: 'left' },
+          },
+            h('option', { value: 'Tab' }, labels.acceptTab),
+            h('option', { value: 'Right' }, labels.acceptRight)
+          )
+        ),
         h('div', { style: SETTINGS_STYLE.footer },
           h('div', { style: SETTINGS_STYLE.desc }, busy ? labels.saving : labels.resetDesc),
           h('button', {
@@ -393,6 +419,7 @@ window.__ModuleLoader__.load({
       const preferences = ghostSettings && ghostSettings.value ? ghostSettings.value : {};
       const enabled = preferences.enabled !== false;
       const showKeyHint = preferences.showKeyHint !== false;
+      const acceptKey = normalizeAcceptKey(preferences.acceptKey);
       const [retiredKey, setRetiredKey] = useState(null);
       const [layout, setLayout] = useState(null);
       const anchorRef = useRef(null);
@@ -510,7 +537,8 @@ window.__ModuleLoader__.load({
             setRetiredKey(activeKey);
             return;
           }
-          if (event.key !== 'Tab' || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+          const acceptEventKey = acceptKey === 'Right' ? 'ArrowRight' : 'Tab';
+          if (event.key !== acceptEventKey || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
           const anchor = anchorRef.current;
           const card = anchor && anchor.closest && anchor.closest('[data-composer-card]');
           if (!card) return;
@@ -531,10 +559,10 @@ window.__ModuleLoader__.load({
         };
         window.addEventListener('keydown', onKeyDown, true);
         return () => window.removeEventListener('keydown', onKeyDown, true);
-      }, [visible, prediction, activeKey, inputActions]);
+      }, [visible, prediction, activeKey, acceptKey, inputActions]);
 
       if (!visible) return null;
-      const labels = composerLabels(uiLocale());
+      const labels = composerLabels(uiLocale(), acceptKey);
       const box = layout || FALLBACK_LAYOUT;
       return h(React.Fragment, null,
         h('span', {
@@ -593,12 +621,13 @@ window.__ModuleLoader__.load({
               form.unset('enabled'),
               form.unset('maxPredictionChars'),
               form.unset('showKeyHint'),
+              form.unset('acceptKey'),
             ]).then(results => results.every(Boolean)),
           }),
         }, NextTurnSettings))));
       },
       // Pure helpers exposed for offline tests; not used by the slot runtime.
-      __nextTurnTest: { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, settingsLabels, clampLength, extractPrediction, layoutFromRects },
+      __nextTurnTest: { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, extractPrediction, layoutFromRects },
     };
   },
 });
