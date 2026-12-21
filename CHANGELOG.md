@@ -135,3 +135,9 @@ Public releases begin at **v0.2.0**. The `0.1.x` entries were local prototype it
 - 開啟時 Host 指示只輸出可執行下一步／決定／必要阻擋問題，省略純確認、回音問題、模糊觀察；Client 以實驗性字面前綴動詞 regex 二次過濾，全部不合格就不顯示灰字。
 - 設定頁恢復預設同時 unset actionableOnly。限制：字面啟發式不是語意分類器，可能濾掉合理但未以動作詞開頭的候選；預設關閉。
 - 修正 v0.7.0 inline-code 防護過寬：同一行定義 title 內合法的成對反引號（例如 `.eimg`）不再讓整個 definition 被忽略；只有行首已在跨行 inline span 才略過。新增實際三候選案例回歸。
+
+
+## v0.9.1 Tab 被 IME composition 舊狀態卡住
+- 修正 composingUntilRef 在打字使 ghost 隱藏、effect cleanup 移除 compositionend listener 後仍殘留 Infinity，導致清空草稿後灰字重現但 Tab 被忽略並移到＋按鈕。
+- composition guard 只在可見 lifetime 生效，effect setup/cleanup 均重置；IME 進行中仍由 isComposing/keyCode229/data-composer-composing 及短暫 post-end window 保護。
+- React/jsdom 新增完整回歸：compositionstart → draft 非空隱藏 → compositionend（listener 已卸載）→ draft 清空 → Tab 必須插入並移除 ghost。

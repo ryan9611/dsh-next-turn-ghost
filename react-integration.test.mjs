@@ -158,15 +158,66 @@ function mountGhost(overrides = {}) {
   await t.cleanup();
 }
 
-// 4. Settings page mounts with real hooks and writes defaults/controls.
+// 4. Actionable-only filters mixed/echo/filler candidates and hides when none remain.
+{
+  const mixed = {
+    ...settled,
+    data: { ...settled.data, blocks: [{ kind: 'text', text: 'Answer.\n\n[dsh-next-turn]: # "DSH_NEXT_TURN: 所以多候選其實不會多太多錢？ ⟂ 好的，謝謝！ ⟂ 先跑整合測試"' }] },
+  };
+  liveNodes = [mixed];
+  const t = mountGhost({ settings: { status: 'ready', value: { enabled: true, actionableOnly: false }, writable: true } });
+  await t.update({});
+  assert.equal(t.ghost().textContent, '所以多候選其實不會多太多錢？');
+  assert.match(t.card.querySelector('[data-dsh-next-turn-badge]').textContent, /^1\/3 Tab ↹$/);
+  await t.update({ settings: { status: 'ready', value: { enabled: true, actionableOnly: true }, writable: true } });
+  assert.equal(t.ghost().textContent, '先跑整合測試');
+  assert.doesNotMatch(t.card.querySelector('[data-dsh-next-turn-badge]').textContent, /\/3/);
+  const allFiller = {
+    ...settled,
+    data: { ...settled.data, blocks: [{ kind: 'text', text: 'Answer.\n\n[dsh-next-turn]: # "DSH_NEXT_TURN: 好的，謝謝！ ⟂ 所以這樣就可以了嗎？ ⟂ OK"' }] },
+  };
+  liveNodes = [allFiller];
+  await t.update({ chat: { nodes: stableStore } });
+  assert.equal(t.ghost(), null, 'actionable-only must hide the green ghost when no candidate survives');
+  await t.update({ settings: { status: 'ready', value: { enabled: true, actionableOnly: false }, writable: true } });
+  assert.ok(t.ghost(), 'turning actionable-only off restores candidates immediately');
+  await t.cleanup();
+}
+
+// 5. An IME composition that ends after typing hid the ghost must not poison Tab.
+{
+  liveNodes = [settled];
+  const t = mountGhost();
+  await t.update({});
+  assert.ok(t.ghost());
+  await act(async () => { window.dispatchEvent(new dom.window.CompositionEvent('compositionstart')); });
+  await t.update({ input: { draft: '正在輸入', phase: 'plain', attachmentIds: [] } });
+  assert.equal(t.ghost(), null);
+  // compositionend arrives while ghost is hidden, so its listener is absent.
+  Window_CompositionEnd: {
+    const ev = new dom.window.CompositionEvent('compositionend');
+    window.dispatchEvent(ev);
+  }
+  await t.update({ input: { draft: '', phase: 'plain', attachmentIds: [] } });
+  assert.ok(t.ghost());
+  Object.defineProperty(document, 'activeElement', { value: t.editable, configurable: true });
+  await act(async () => {
+    t.editable.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+  });
+  assert.equal(t.calls.at(-1)?.text, '幫我測下一步', 'Tab must insert after a stale composition was cleaned up');
+  assert.equal(t.ghost(), null);
+  await t.cleanup();
+}
+
+// 6. Settings page mounts with real hooks and writes defaults/controls.
 {
   const host = document.createElement('div'); document.body.append(host);
   const root = createRoot(host);
-  let setCalls = 0; let resetCalls = 0;
+  let setCalls = 0; let resetCalls = 0; const writes = [];
   const snapshot = { status: 'ready', writable: true, value: { enabled: true, maxPredictionChars: 140, showKeyHint: true, acceptKey: 'Tab' } };
   await act(async () => { root.render(React.createElement(NextTurnSettings, {
     useGhostSettings: selector => selector(snapshot),
-    setGhostField: async () => { setCalls++; return true; },
+    setGhostField: async (...args) => { setCalls++; writes.push(args); return true; },
     resetGhostSettings: async () => { resetCalls++; return true; },
   })); });
   assert.ok(host.querySelector('[data-dsh-next-turn-settings]'));
@@ -176,6 +227,10 @@ function mountGhost(overrides = {}) {
   const firstSwitch = host.querySelector('[role="switch"]');
   await act(async () => { firstSwitch.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); await Promise.resolve(); });
   assert.equal(setCalls, 1);
+  const actionableSwitch = host.querySelectorAll('[role="switch"]')[2];
+  assert.equal(actionableSwitch.getAttribute('aria-checked'), 'false');
+  await act(async () => { actionableSwitch.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); await Promise.resolve(); });
+  assert.deepEqual(writes.at(-1), ['actionableOnly', true], 'actionable-only switch writes the intended Config field');
   const reset = host.querySelector('[data-dsh-next-turn-setting="reset"]');
   await act(async () => { reset.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); await Promise.resolve(); });
   assert.equal(resetCalls, 1);

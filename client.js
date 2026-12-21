@@ -697,6 +697,10 @@ window.__ModuleLoader__.load({
       };
 
       useEffect(() => {
+        // Guard state belongs to this visible lifetime only. A composition can
+        // end after typing made the ghost invisible and removed these listeners;
+        // never let an old compositionstart poison a later empty-draft turn.
+        composingUntilRef.current = 0;
         if (!visible || !inputActions) return undefined;
         const onCompositionStart = () => { composingUntilRef.current = Infinity; };
         const onCompositionEnd = () => { composingUntilRef.current = Date.now() + 80; };
@@ -741,6 +745,7 @@ window.__ModuleLoader__.load({
         };
         window.addEventListener('keydown', onKeyDown, true);
         return () => {
+          composingUntilRef.current = 0;
           window.removeEventListener('compositionstart', onCompositionStart, true);
           window.removeEventListener('compositionend', onCompositionEnd, true);
           window.removeEventListener('keydown', onKeyDown, true);
