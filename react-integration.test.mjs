@@ -170,7 +170,7 @@ function mountGhost(overrides = {}) {
     resetGhostSettings: async () => { resetCalls++; return true; },
   })); });
   assert.ok(host.querySelector('[data-dsh-next-turn-settings]'));
-  assert.equal(host.querySelectorAll('[role="switch"]').length, 2);
+  assert.equal(host.querySelectorAll('[role="switch"]').length, 3);
   assert.equal(host.querySelector('input[type="number"]').value, '140');
   assert.equal(host.querySelector('select').value, 'Tab');
   const firstSwitch = host.querySelector('[role="switch"]');

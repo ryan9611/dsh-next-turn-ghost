@@ -128,3 +128,10 @@ Public releases begin at **v0.2.0**. The `0.1.x` entries were local prototype it
 - Host 指示改以 usefulness-weighted likelihood 排名：第一名必須推進工作／決定的具體訊息，禁止用反問鸚鵡學舌、空泛「好／是嗎／謝謝」或已知答案的假澄清霸佔第一；不要自己在結尾釣魚式反問再預測使用者重述。
 - Client 仍保留 ranked 順序，但把純 acknowledgement filler（支援中英 blank/thanks/ok 常見變體）降最後；不直接刪除，↓ 仍可選。實質行動候選排在前面。
 - 限制：這是提示詞＋明確字面 filler 啟發式，不能判斷所有深層語意；真正的 paraphrase 垃圾仍靠模型遵守，跨模型品質需評分資料集。
+
+
+## v0.9.0 只顯示可行動候選（實驗性設定）
+- Config 新增 `actionableOnly`（volatile boolean，預設 false）；設定頁新增第四個開關「只顯示可行動候選」。
+- 開啟時 Host 指示只輸出可執行下一步／決定／必要阻擋問題，省略純確認、回音問題、模糊觀察；Client 以實驗性字面前綴動詞 regex 二次過濾，全部不合格就不顯示灰字。
+- 設定頁恢復預設同時 unset actionableOnly。限制：字面啟發式不是語意分類器，可能濾掉合理但未以動作詞開頭的候選；預設關閉。
+- 修正 v0.7.0 inline-code 防護過寬：同一行定義 title 內合法的成對反引號（例如 `.eimg`）不再讓整個 definition 被忽略；只有行首已在跨行 inline span 才略過。新增實際三候選案例回歸。

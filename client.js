@@ -65,6 +65,15 @@ window.__ModuleLoader__.load({
       return /^(?:(?:好的?|好啊|好吧|嗯哼?|是的?|對的?|可以|行|收到?|謝謝|感谢|感謝|多謝|多谢|沒問題|没问题|了解|知道了|明白了|okay|ok|thanks|thankyou))+$/u.test(s);
     }
 
+    function isActionableCandidate(text) {
+      const raw = String(text || '').normalize('NFKC').trim();
+      if (!raw || isLowInformationCandidate(raw)) return false;
+      const compact = raw.toLowerCase();
+      const zh = /^(?:请|請|请帮|請幫|幫我|帮我|帮忙|幫忙|麻烦|麻煩|你先|先|那就先|那就|直接|继续|繼續|开始|開始|把|将|將|立即|马上|馬上|现在|現在|下一步|可以帮|可以幫|可以请|可以請|能不能|可不可以|要不要|再|重开|重開|重启|重啟|重新|解|跑|修|改|写|寫|做|测|測|查|看|读|讀|开|開|关|關|装|裝|删|刪|加|补|補|移|建|发|發|推|拉|更新|安装|安裝|部署|验证|驗證|确认|確認|回报|回報|处理|處理|检查|檢查|完成|重建|下载|下載|上传|上傳|备份|備份|还原|還原|停用|启用|啟用|执行|執行|产生|產生|输出|輸出|整理|分析|比对|比對|轉|转)/u.test(raw);
+      const en = /^(?:please\b|let'?s\b|can you\b|could you\b|would you\b|go ahead\b|proceed\b|continue\b|start\b|run\b|fix\b|add\b|remove\b|update\b|check\b|test\b|write\b|build\b|deploy\b|push\b|publish\b|show\b|open\b|make\b|create\b|implement\b|try\b|use\b|get\b|set\b|review\b|read\b|change\b|enable\b|disable\b|move\b|delete\b|refactor\b|investigate\b|confirm\b|explain\b|investigate\b|next\b)/i.test(compact);
+      return zh || en;
+    }
+
     function candidatesTooSimilar(a, b) {
       const norm = s => s.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}\p{Z}\s]/gu, '') || s.trim();
       const na = norm(a);
@@ -140,6 +149,7 @@ window.__ModuleLoader__.load({
         enabledTitle: 'Enable next-turn predictions', enabledDesc: 'When off, new replies are not asked for a prediction and existing ghost text hides immediately.',
         lengthTitle: 'Prediction length limit', lengthDesc: 'Sent to the conversation model as a soft target and enforced as the hard display cap. Output is never longer than 300 Unicode characters.',
         characters: 'characters', keyHintTitle: 'Show the acceptance keycap', keyHintDesc: 'Show the selected acceptance keycap beside a ghost suggestion on wide composers. That key still works when the keycap is hidden.',
+        actionableTitle: 'Only show actionable candidates', actionableDesc: 'Experimental lexical filter: hide acknowledgements, echo questions and observations without an executable next action. If none remain, no ghost is shown. May hide valid discussion prompts.',
         acceptTitle: 'Acceptance key', acceptDesc: 'Key that turns the ghost suggestion into editable draft text without sending.', acceptTab: 'Tab (recommended)', acceptRight: '→ Right arrow',
         reset: 'Restore defaults', resetDesc: 'Clear all overrides for this plugin and inherit its defaults.',
         loading: 'Loading settings…', unavailable: 'This profile does not expose the plugin settings form.', readonly: 'Settings are read-only in this window.',
@@ -151,6 +161,7 @@ window.__ModuleLoader__.load({
         enabledTitle: '啟用下一句預測', enabledDesc: '關閉後，新回覆不再收到預測指示，目前既有的灰字也會立即隱藏。',
         lengthTitle: '預測長度上限', lengthDesc: '同時作為模型指示的軟目標與畫面的硬上限；實際輸出永不超過這個 Unicode 字元數，最高 300。',
         characters: '字元', keyHintTitle: '顯示採納鍵帽', keyHintDesc: '寬版輸入框建議旁顯示目前採納鍵帽。鍵帽收起時所選按鍵仍有效。',
+        actionableTitle: '只顯示可行動候選', actionableDesc: '實驗性字面過濾：隱藏確認詞、回音反問與沒有可執行下一步的觀察句；全部被過濾時不顯示灰字。可能藏掉有價值的討論提問。',
         acceptTitle: '採納按鍵', acceptDesc: '把灰字建議插入成可編輯草稿、不直接送出的按鍵。', acceptTab: 'Tab（推薦）', acceptRight: '→ 右方向鍵',
         reset: '恢復預設值', resetDesc: '清除這個外掛在本 profile 的全部覆寫值。',
         loading: '正在讀取設定…', unavailable: '目前 profile 沒有提供此外掛的設定表單。', readonly: '這個視窗的設定為唯讀。',
@@ -275,6 +286,7 @@ window.__ModuleLoader__.load({
       const enabled = value.enabled !== false;
       const showKeyHint = value.showKeyHint !== false;
       const acceptKey = normalizeAcceptKey(value.acceptKey);
+      const actionableOnly = value.actionableOnly === true;
       const [lengthDraft, setLengthDraft] = useState(String(currentLength));
       const [busy, setBusy] = useState('');
       const [error, setError] = useState('');
@@ -418,6 +430,13 @@ window.__ModuleLoader__.load({
             h('option', { value: 'Right' }, labels.acceptRight)
           )
         ),
+        h('div', { style: SETTINGS_STYLE.card },
+          h('div', { style: SETTINGS_STYLE.copy },
+            h('div', { style: SETTINGS_STYLE.label }, labels.actionableTitle),
+            h('div', { style: SETTINGS_STYLE.desc }, labels.actionableDesc)
+          ),
+          toggle('actionableOnly', actionableOnly)
+        ),
         h('div', { style: SETTINGS_STYLE.footer },
           h('div', { style: SETTINGS_STYLE.desc }, busy ? labels.saving : labels.resetDesc),
           h('button', {
@@ -452,16 +471,20 @@ window.__ModuleLoader__.load({
           }
         }
         if (fenceChar) { lines.push(''); continue; }
-        let covered = inlineTicks > 0;
+        const startedInsideInlineCode = inlineTicks > 0;
         for (let i = 0; i < line.length;) {
           if (line[i] !== '`') { i++; continue; }
           let run = 1;
           while (line[i + run] === '`') run++;
-          if (inlineTicks === 0) { inlineTicks = run; covered = true; }
+          if (inlineTicks === 0) { inlineTicks = run; }
           else if (run === inlineTicks) inlineTicks = 0;
           i += run;
         }
-        if (!covered && inlineTicks === 0) lines.push(line); else lines.push('');
+        // Balanced backticks later in a normal definition are content (for
+        // example `.eimg` in a prediction), not an inline-code wrapper around
+        // the whole line. Only a line that STARTED inside an unclosed
+        // multi-line inline span is code.
+        lines.push(startedInsideInlineCode ? '' : line);
       }
       return lines;
     }
@@ -572,6 +595,7 @@ window.__ModuleLoader__.load({
           const limit = clampLength(preferences.maxPredictionChars ?? 140);
           predictions = encoded.slice(cut + 1).split(CANDIDATE_UNIT)
             .map(text => cleanPrediction(text, limit)).filter(Boolean);
+          if (preferences.actionableOnly === true) predictions = predictions.filter(isActionableCandidate);
         }
       }
       const candidateCount = predictions.length;
@@ -788,12 +812,13 @@ window.__ModuleLoader__.load({
               form.unset('maxPredictionChars'),
               form.unset('showKeyHint'),
               form.unset('acceptKey'),
+              form.unset('actionableOnly'),
             ]).then(results => results.every(Boolean)),
           }),
         }, NextTurnSettings))));
       },
       // Pure helpers exposed for offline tests; not used by the slot runtime.
-      __nextTurnTest: { encodeLatestPrediction, cleanPrediction, cleanCandidates, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, ghostAnnouncement, extractPrediction, layoutFromRects, NextTurnGhost, NextTurnSettings },
+      __nextTurnTest: { encodeLatestPrediction, cleanPrediction, cleanCandidates, isLowInformationCandidate, isActionableCandidate, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, ghostAnnouncement, extractPrediction, layoutFromRects, NextTurnGhost, NextTurnSettings },
     };
   },
 });

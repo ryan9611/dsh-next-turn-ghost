@@ -34,8 +34,8 @@ assert.match(section.text({ session: { header: { origin: 'rewind' } } }), /Next-
 let tuned = null;
 host.apply({ systemPrompt: { section(s) { tuned = s; } } }, { enabled: true, maxPredictionChars: 999 });
 assert.match(tuned.text(ordinaryContext), /never over 300 characters/, 'length setting is bounded');
-assert.deepEqual(host.normalizeConfig({ enabled: false, maxPredictionChars: 12 }), { enabled: false, maxPredictionChars: 20, showKeyHint: true, acceptKey: 'Tab' });
-assert.deepEqual(host.normalizeConfig({ maxPredictionChars: 'wat', showKeyHint: false, acceptKey: 'Right' }), { enabled: true, maxPredictionChars: 140, showKeyHint: false, acceptKey: 'Right' });
+assert.deepEqual(host.normalizeConfig({ enabled: false, maxPredictionChars: 12 }), { enabled: false, maxPredictionChars: 20, showKeyHint: true, acceptKey: 'Tab', actionableOnly: false });
+assert.deepEqual(host.normalizeConfig({ maxPredictionChars: 'wat', showKeyHint: false, acceptKey: 'Right', actionableOnly: true }), { enabled: true, maxPredictionChars: 140, showKeyHint: false, acceptKey: 'Right', actionableOnly: true });
 assert.equal(host.normalizeConfig({ acceptKey: 'F13' }).acceptKey, 'Tab');
 let off = null;
 host.apply({ systemPrompt: { section(s) { off = s; } } }, { enabled: false });
@@ -71,7 +71,7 @@ const plugin = moduleRecord.factory((name) => {
   assert.equal(name, 'react');
   return fakeReact;
 });
-const { encodeLatestPrediction, cleanPrediction, cleanCandidates, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, ghostAnnouncement, extractPrediction, layoutFromRects } = plugin.__nextTurnTest;
+const { encodeLatestPrediction, cleanPrediction, cleanCandidates, isActionableCandidate, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, ghostAnnouncement, extractPrediction, layoutFromRects } = plugin.__nextTurnTest;
 
 const registrations = [];
 const formEffects = [];
@@ -107,7 +107,7 @@ assert.equal(await settingsInjected.setGhostField('enabled', false), true);
 assert.equal(await settingsInjected.resetGhostSettings(), true);
 assert.deepEqual(formEffects, [
   ['set', 'enabled', false],
-  ['unset', 'enabled'], ['unset', 'maxPredictionChars'], ['unset', 'showKeyHint'], ['unset', 'acceptKey'],
+  ['unset', 'enabled'], ['unset', 'maxPredictionChars'], ['unset', 'showKeyHint'], ['unset', 'acceptKey'], ['unset', 'actionableOnly'],
 ]);
 
 const settled = {
@@ -131,9 +131,23 @@ assert.deepEqual(Array.from(cleanCandidates('先跑測試 ⟂ 先跑測試！ �
   ['先跑測試', '先推進下一步'], 'punctuation and near-identical filler candidates are filtered');
 assert.deepEqual(Array.from(cleanCandidates('好的，謝謝！ ⟂ 先跑整合測試 ⟂ OK。 ⟂ 先補 CI')),
   ['先跑整合測試', '先補 CI', '好的，謝謝！', 'OK。'], 'low-information acknowledgements are demoted behind actionable choices');
+assert.equal(isActionableCandidate('先跑整合測試'), true);
+assert.equal(isActionableCandidate('下一步解 `.eimg` variant'), true);
+assert.equal(isActionableCandidate('幫我重新開啟 DSH'), true);
+assert.equal(isActionableCandidate('Run the integration suite'), true);
+assert.equal(isActionableCandidate('好的，謝謝！'), false);
+assert.equal(isActionableCandidate('所以多候選其實不會多太多錢？'), false, 'echo-style confirmation question is not actionable');
+assert.equal(isActionableCandidate('這個看起來很酷'), false);
+assert.match(host.buildInstruction(140, true), /ACTIONABLE-ONLY SETTING IS ON/);
+assert.doesNotMatch(host.NEXT_TURN_INSTRUCTION, /ACTIONABLE-ONLY SETTING IS ON/);
 {
   const ranked = { ...settled, data: { ...settled.data, blocks: [{ kind: 'text', text: 'Answer.\n\n[dsh-next-turn]: # "DSH_NEXT_TURN: 先跑測試 ⟂ 先補文件 ⟂ 先發版"' }] } };
   assert.equal(encodeLatestPrediction(snap(ranked)), 'assistant:turn7:step2\u0000先跑測試\u001f先補文件\u001f先發版');
+}
+{
+  const withCode = { ...settled, data: { ...settled.data, blocks: [{ kind: 'text', text: 'Answer.\n\n[dsh-next-turn]: # "DSH_NEXT_TURN: 下一步解 `.eimg` 格式 ⟂ 先建立媒體索引 ⟂ 先寫報告"' }] } };
+  assert.equal(encodeLatestPrediction(snap(withCode)), 'assistant:turn7:step2\u0000下一步解 `.eimg` 格式\u001f先建立媒體索引\u001f先寫報告',
+    'a valid definition may contain balanced inline-code backticks inside its title');
 }
 // Regression: DSH's nodes store is identity-stable across publications while
 // the top-level snapshot changes. Cache must never pin an early empty read.

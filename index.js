@@ -15,7 +15,7 @@ export const SECTION_NAME = 'local:next-turn-ghost';
 export const SECTION_ORDER = 9950;
 export const MARKER_KEY = 'DSH_NEXT_TURN';
 export const SETTINGS_NAMESPACE = 'dsh-next-turn-ghost';
-export const DEFAULT_CONFIG = Object.freeze({ enabled: true, maxPredictionChars: 140, showKeyHint: true, acceptKey: 'Tab' });
+export const DEFAULT_CONFIG = Object.freeze({ enabled: true, maxPredictionChars: 140, showKeyHint: true, acceptKey: 'Tab', actionableOnly: false });
 
 /**
  * Config-derived live preferences. `.volatile()` fields are projected by the
@@ -28,6 +28,7 @@ export const Config = z.object({
   maxPredictionChars: z.natural().min(20).max(300).default(140).volatile(),
   showKeyHint: z.boolean().default(true).volatile(),
   acceptKey: z.string().default('Tab').volatile(),
+  actionableOnly: z.boolean().default(false).volatile(),
 });
 
 const readConfigValue = (value, fallback) => {
@@ -46,11 +47,12 @@ export function normalizeConfig(config) {
   const enabled = readConfigValue(source.enabled, true) !== false;
   const showKeyHint = readConfigValue(source.showKeyHint, true) !== false;
   const acceptKey = readConfigValue(source.acceptKey, 'Tab') === 'Right' ? 'Right' : 'Tab';
+  const actionableOnly = readConfigValue(source.actionableOnly, false) === true;
   const raw = Number(readConfigValue(source.maxPredictionChars, DEFAULT_CONFIG.maxPredictionChars));
   const maxPredictionChars = Number.isFinite(raw)
     ? Math.max(20, Math.min(300, Math.trunc(raw)))
     : DEFAULT_CONFIG.maxPredictionChars;
-  return Object.freeze({ enabled, maxPredictionChars, showKeyHint, acceptKey });
+  return Object.freeze({ enabled, maxPredictionChars, showKeyHint, acceptKey, actionableOnly });
 }
 
 /**
@@ -69,8 +71,11 @@ export function isEligibleSession(context) {
   return true;
 }
 
-export function buildInstruction(maxPredictionChars = DEFAULT_CONFIG.maxPredictionChars) {
-  return `[Next-Turn Prompt Prediction — internal UI hint]
+export function buildInstruction(maxPredictionChars = DEFAULT_CONFIG.maxPredictionChars, actionableOnly = false) {
+  const actionableRule = actionableOnly
+    ? `\n- ACTIONABLE-ONLY SETTING IS ON: emit ONLY candidates that give the operator a concrete executable next action, decision, or a question they must answer before work can proceed. Omit pure acknowledgements, echo questions, vague observations and "maybe later" filler entirely.\n`
+    : '';
+  return `[Next-Turn Prompt Prediction — internal UI hint]${actionableRule}
 DeepSeek Harness can show an optional ghost-text prediction in the operator's empty composer after you finish replying. You are the same conversation model that produced the answer; no separate predictor runs. Treat this as a small extra output convention, not a change to the task.
 
 After you have completely finished your normal visible answer for this turn, think of 2–3 DISTINCT plausible messages the operator might type next. Rank them most-likely first, then append ONE final Markdown link-reference definition on its own line:
@@ -115,7 +120,7 @@ export function apply(ctx, config) {
       // Read volatile references at assembly time, never a boot-time snapshot.
       const current = normalizeConfig(config);
       return current.enabled && isEligibleSession(context)
-        ? buildInstruction(current.maxPredictionChars)
+      ? buildInstruction(current.maxPredictionChars, current.actionableOnly)
         : '';
     },
     retirement: '[Next-Turn Prompt Prediction — retired] Do not append any [dsh-next-turn] prediction definition in future replies.',
