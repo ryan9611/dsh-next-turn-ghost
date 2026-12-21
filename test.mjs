@@ -51,7 +51,7 @@ const plugin = moduleRecord.factory((name) => {
   assert.equal(name, 'react');
   return fakeReact;
 });
-const { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels } = plugin.__nextTurnTest;
+const { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, scrubLegacyComment, extractPrediction } = plugin.__nextTurnTest;
 
 let slotName = '';
 let slotOptions = null;
@@ -104,7 +104,16 @@ assert.equal(encodeLatestPrediction(snap({ ...settled, data: { ...settled.data, 
 assert.equal(encodeLatestPrediction(snap({ ...settled, data: { ...settled.data, blocks: [{ kind: 'text', text: "Normal answer.\n\n```markdown\n[dsh-next-turn]: # 'not closed until EOF'" }] } })), '', 'an unclosed example fence is not a prediction');
 assert.equal(cleanPrediction('  “好，請幫我重新啟動測試。”  '), '好，請幫我重新啟動測試。');
 assert.equal(cleanPrediction('N/A'), '');
+assert.equal(cleanPrediction('好'), '好', 'single-character replies are valid predictions');
+assert.equal(cleanPrediction('？'), '？');
+assert.equal(cleanPrediction(' \n\t '), '');
 assert.equal(cleanPrediction('x'.repeat(500)).length, 300);
+assert.equal(encodeLatestPrediction(snap({ ...settled, data: { ...settled.data, blocks: [{ kind: 'text', text: 'Four-space indented code is not a prediction.\n\n    [dsh-next-turn]: # "DSH_NEXT_TURN: indented fake"' }] } })), '');
+assert.equal(extractPrediction('Inline prose: [dsh-next-turn]: # "DSH_NEXT_TURN: not on its own line"'), '');
+// DOM scrub is only for actual legacy HTML comments, never general prose/code.
+assert.equal(scrubLegacyComment('Answer.\n\n<!-- DSH_NEXT_TURN: old hint -->'), 'Answer.');
+assert.equal(scrubLegacyComment('Discuss `DSH_NEXT_TURN: marker` and `[dsh-next-turn]: # "example"`.'), 'Discuss `DSH_NEXT_TURN: marker` and `[dsh-next-turn]: # "example"`.');
+assert.equal(scrubLegacyComment('Unclosed <!-- DSH_NEXT_TURN: malformed'), 'Unclosed <!-- DSH_NEXT_TURN: malformed');
 
 const shown = {
   prediction: '幫我把更新 watcher 測過一次',

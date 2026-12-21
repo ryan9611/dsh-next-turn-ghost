@@ -1,6 +1,6 @@
 {
   "name": "dsh-next-turn-ghost",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Same-model next-turn prompt prediction with ghost text and Tab acceptance for DeepSeek Harness.",
   "type": "module",
   "license": "MIT",

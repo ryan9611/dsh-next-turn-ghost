@@ -9,18 +9,22 @@ window.__ModuleLoader__.load({
     const MARKER = 'DSH_NEXT_TURN';
     // Client safety bound; the host asks for <=140 by default and allows up to 300.
     const MAX_CHARS = 300;
-    const COMMENT_RE = /^[ \t]*<!--\s*DSH_NEXT_TURN\s*[:：]\s*([\s\S]*?)\s*-->[ \t]*$/;
+    const COMMENT_RE = /^ {0,3}<!--\s*DSH_NEXT_TURN\s*[:：]\s*([\s\S]*?)\s*-->[ \t]*$/;
     // Models reliably copy the unique [dsh-next-turn] label but sometimes
     // treat the literal DSH_NEXT_TURN token as a placeholder and omit it.
     // Both forms are safe: DSH renders every link-reference definition as
     // nothing, and matching both prevents valid predictions from vanishing.
     const KEY_PREFIX_RE = /^[ \t]*DSH_NEXT_TURN[ \t]*[:：][ \t]*/;
-    const LINK_RE = /^[ \t]*\[dsh-next-turn\]:[ \t]*#[ \t]*(?:"[ \t]*(?:DSH_NEXT_TURN[ \t]*[:：][ \t]*)?([^\r\n"]*?)[ \t]*"|'[ \t]*(?:DSH_NEXT_TURN[ \t]*[:：][ \t]*)?([^\r\n']*?)[ \t]*'|\([ \t]*(?:DSH_NEXT_TURN[ \t]*[:：][ \t]*)?([^\r\n)]*?)[ \t]*\))[ \t]*$/i;
+    // CommonMark allows at most three leading spaces for a top-level
+    // definition. Four spaces is an indented code block, never a prediction.
+    const LINK_RE = /^ {0,3}\[dsh-next-turn\]:[ \t]*#[ \t]*(?:"[ \t]*(?:DSH_NEXT_TURN[ \t]*[:：][ \t]*)?([^\r\n"]*?)[ \t]*"|'[ \t]*(?:DSH_NEXT_TURN[ \t]*[:：][ \t]*)?([^\r\n']*?)[ \t]*'|\([ \t]*(?:DSH_NEXT_TURN[ \t]*[:：][ \t]*)?([^\r\n)]*?)[ \t]*\))[ \t]*$/i;
 
     function cleanPrediction(raw) {
       let s = String(raw || '').replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
       s = s.replace(/^[“"'`]+/, '').replace(/[”"'`]+$/, '').trim();
-      if (!s || s.length < 2) return '';
+      // A one-character reply such as 「好」 or 「是」 is a legitimate next
+      // message; only empty/whitespace output is rejected here.
+      if (!s) return '';
       if (/^(?:none|n\/a|null|empty|無|无|沒有|没有|無法預測|无法预测)$/i.test(s)) return '';
       if (s.includes(MARKER)) return '';
       if (/^(?:as an ai|i(?:'m| am) (?:sorry|unable)|i cannot|i can't)/i.test(s)) return '';
@@ -126,19 +130,28 @@ window.__ModuleLoader__.load({
       return key + '\u0000' + text;
     }
 
+    /** Pure scalar transform used only on React-rendered legacy HTML comments. */
+    function scrubLegacyComment(value) {
+      return String(value || '').replace(/\s*<!--\s*DSH_NEXT_TURN\s*[:：][\s\S]*?-->/gi, '');
+    }
+
+    /**
+     * Defensive only for pre-0.1.1 visible HTML comments. New reference
+     * definitions are omitted by DSH's renderer and must not be scrubbed from
+     * prose; ordinary explanations/code examples mentioning the marker or
+     * DSH_NEXT_TURN are user-visible content and stay untouched.
+     */
     function scrubRenderedMarker() {
       if (typeof document === 'undefined') return;
-        const roots = document.querySelectorAll('[data-chat-flow], [data-chat-flow-kind="assistant-step"], [data-chat-node-key]');
+      const roots = document.querySelectorAll('[data-chat-flow], [data-chat-flow-kind="assistant-step"], [data-chat-node-key]');
       for (const root of roots) {
         const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
         let node;
         const updates = [];
         while ((node = walker.nextNode())) {
-          if (!node.nodeValue || (!node.nodeValue.includes(MARKER) && !node.nodeValue.includes('[dsh-next-turn]'))) continue;
-          const next = node.nodeValue
-            .replace(/\s*<!--\s*DSH_NEXT_TURN\s*[:：][\s\S]*?-->/gi, '')
-            .replace(/\s*\[dsh-next-turn\]:[ \t]*#[^\n\r]*/gi, '')
-            .replace(/\s*DSH_NEXT_TURN\s*[:：][^\n\r]*/gi, '');
+          if (!node.nodeValue || !node.nodeValue.includes('DSH_NEXT_TURN')) continue;
+          if (node.parentElement && node.parentElement.closest('code, pre')) continue;
+          const next = scrubLegacyComment(node.nodeValue);
           if (next !== node.nodeValue) updates.push([node, next]);
         }
         for (const [textNode, next] of updates) {
@@ -307,7 +320,7 @@ window.__ModuleLoader__.load({
         }, NextTurnGhost));
       },
       // Pure helpers exposed for offline tests; not used by the slot runtime.
-      __nextTurnTest: { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, extractPrediction },
+      __nextTurnTest: { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, extractPrediction, scrubLegacyComment },
     };
   },
 });
