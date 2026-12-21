@@ -21,7 +21,7 @@ window.__ModuleLoader__.load({
     // definition. Four spaces is an indented code block, never a prediction.
     const LINK_RE = /^ {0,3}\[dsh-next-turn\]:[ \t]*#[ \t]*(?:"[ \t]*(?:DSH_NEXT_TURN[ \t]*[:：][ \t]*)?([^\r\n"]*?)[ \t]*"|'[ \t]*(?:DSH_NEXT_TURN[ \t]*[:：][ \t]*)?([^\r\n']*?)[ \t]*'|\([ \t]*(?:DSH_NEXT_TURN[ \t]*[:：][ \t]*)?([^\r\n)]*?)[ \t]*\))[ \t]*$/i;
 
-    function cleanPrediction(raw) {
+    function cleanPrediction(raw, maxChars = MAX_CHARS) {
       let s = String(raw || '').replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
       s = s.replace(/^[“"'`]+/, '').replace(/[”"'`]+$/, '').trim();
       // A one-character reply such as 「好」 or 「是」 is a legitimate next
@@ -30,7 +30,9 @@ window.__ModuleLoader__.load({
       if (/^(?:none|n\/a|null|empty|無|无|沒有|没有|無法預測|无法预测)$/i.test(s)) return '';
       if (s.includes(MARKER)) return '';
       if (/^(?:as an ai|i(?:'m| am) (?:sorry|unable)|i cannot|i can't)/i.test(s)) return '';
-      if (s.length > MAX_CHARS) s = s.slice(0, MAX_CHARS - 1) + '…';
+      const limit = Math.max(1, Math.min(MAX_CHARS, Math.trunc(Number(maxChars)) || MAX_CHARS));
+      const codePoints = Array.from(s);
+      if (codePoints.length > limit) s = codePoints.slice(0, limit - 1).join('') + '…';
       return s;
     }
 
@@ -72,7 +74,7 @@ window.__ModuleLoader__.load({
       if (!zh) return {
         title: 'Next-Turn Ghost', subtitle: 'Same-model next-turn prediction for the DSH composer.',
         enabledTitle: 'Enable next-turn predictions', enabledDesc: 'When off, new replies are not asked for a prediction and existing ghost text hides immediately.',
-        lengthTitle: 'Prediction length limit', lengthDesc: 'Soft limit sent to the conversation model. Displayed output is always bounded to 300 characters.',
+        lengthTitle: 'Prediction length limit', lengthDesc: 'Sent to the conversation model as a soft target and enforced as the hard display cap. Output is never longer than 300 Unicode characters.',
         characters: 'characters', keyHintTitle: 'Show the acceptance keycap', keyHintDesc: 'Show Tab ↹ beside a ghost suggestion on wide composers. Tab still accepts when the keycap is hidden.',
         acceptTitle: 'Acceptance key', acceptDesc: 'Key that turns the ghost suggestion into editable draft text without sending.', acceptTab: 'Tab (recommended)', acceptRight: '→ Right arrow',
         reset: 'Restore defaults', resetDesc: 'Clear all overrides for this plugin and inherit its defaults.',
@@ -83,7 +85,7 @@ window.__ModuleLoader__.load({
       return {
         title: 'Next-Turn Ghost', subtitle: '由同一個對話模型預測你的下一句，顯示在 DSH 空白輸入框。',
         enabledTitle: '啟用下一句預測', enabledDesc: '關閉後，新回覆不再收到預測指示，目前既有的灰字也會立即隱藏。',
-        lengthTitle: '預測長度上限', lengthDesc: '寫入模型指示的軟性上限；畫面輸出仍一律限制在 300 字元內。',
+        lengthTitle: '預測長度上限', lengthDesc: '同時作為模型指示的軟目標與畫面的硬上限；實際輸出永不超過這個 Unicode 字元數，最高 300。',
         characters: '字元', keyHintTitle: '顯示採納鍵帽', keyHintDesc: '寬版輸入框建議右側顯示 Tab ↹。鍵帽收起時 Tab 快捷仍有效。',
         acceptTitle: '採納按鍵', acceptDesc: '把灰字建議插入成可編輯草稿、不直接送出的按鍵。', acceptTab: 'Tab（推薦）', acceptRight: '→ 右方向鍵',
         reset: '恢復預設值', resetDesc: '清除這個外掛在本 profile 的全部覆寫值。',
@@ -431,6 +433,7 @@ window.__ModuleLoader__.load({
         const cut = encoded.indexOf('\u0000');
         if (cut > 0) { activeKey = encoded.slice(0, cut); prediction = encoded.slice(cut + 1); }
       }
+      if (prediction) prediction = cleanPrediction(prediction, clampLength(preferences.maxPredictionChars ?? 140));
       if (activeKey) lastKeyRef.current = activeKey;
 
       const visible = ghostVisibility({

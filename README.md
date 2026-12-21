@@ -37,7 +37,7 @@ The root `index.json` is a format-1 market index pinned to an immutable package 
 Open **Settings → Next-Turn Ghost** (also linked from the plugin's row under **Plugins → Installed**) for a dedicated graphical settings page:
 
 - Enable or disable next-turn predictions. Disabling withdraws the Host instruction for future assemblies and immediately hides existing ghost text in this client.
-- Set the soft prediction length limit from 20 to 300 characters, with quick presets 80 / 140 / 220.
+- Set the prediction length limit from 20 to 300 Unicode characters, with quick presets 80 / 140 / 220. The value is both a soft target in the model instruction and a hard client-side display cap, updated live and truncated without splitting emoji/surrogate pairs.
 - Show or hide the acceptance keycap on wide composers; `Tab` and `Esc` continue to work when the keycap is hidden.
 - Choose `Tab` (default) or the bare `→` Right Arrow as the acceptance key; the keycap and accessible label follow the selected key. Modified keys and IME composition are never captured.
 - Restore defaults clears all profile overrides.

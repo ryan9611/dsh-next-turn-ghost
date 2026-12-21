@@ -150,6 +150,11 @@ assert.equal(cleanPrediction('好'), '好', 'single-character replies are valid 
 assert.equal(cleanPrediction('？'), '？');
 assert.equal(cleanPrediction(' \n\t '), '');
 assert.equal(cleanPrediction('x'.repeat(500)).length, 300);
+assert.equal(cleanPrediction('x'.repeat(500), 80).length, 80, 'configured display cap is enforced');
+const emojiCut = cleanPrediction('😀'.repeat(10), 5);
+assert.equal(Array.from(emojiCut).length, 5, 'truncation counts Unicode code points');
+assert.equal(/[\uD800-\uDFFF]/.test(emojiCut.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '')), false, 'never leaves a lone UTF-16 surrogate');
+assert.equal(emojiCut, '😀😀😀😀…');
 assert.equal(encodeLatestPrediction(snap({ ...settled, data: { ...settled.data, blocks: [{ kind: 'text', text: 'Four-space indented code is not a prediction.\n\n    [dsh-next-turn]: # "DSH_NEXT_TURN: indented fake"' }] } })), '');
 assert.equal(extractPrediction('Inline prose: [dsh-next-turn]: # "DSH_NEXT_TURN: not on its own line"'), '');
 // Layout follows the measured editor line; no fixed top/left/right constants.
