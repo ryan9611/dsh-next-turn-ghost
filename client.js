@@ -11,6 +11,7 @@ window.__ModuleLoader__.load({
     const SETTINGS_NAMESPACE = 'dsh-next-turn-ghost';
     // Client safety bound; the host asks for <=140 by default and allows up to 300.
     const MAX_CHARS = 300;
+    const predictionCache = new WeakMap();
     const COMMENT_RE = /^ {0,3}<!--\s*DSH_NEXT_TURN\s*[:：]\s*([\s\S]*?)\s*-->[ \t]*$/;
     // Models reliably copy the unique [dsh-next-turn] label but sometimes
     // treat the literal DSH_NEXT_TURN token as a placeholder and omit it.
@@ -61,6 +62,14 @@ window.__ModuleLoader__.load({
       return value === 'Right' ? 'Right' : 'Tab';
     }
 
+    function ghostAnnouncement(locale, prediction, acceptKey = 'Tab') {
+      const zh = /^zh(?:-|_|$)/i.test(String(locale || ''));
+      const key = normalizeAcceptKey(acceptKey) === 'Right' ? '→' : 'Tab';
+      return zh
+        ? `下一句預測：${prediction}。按 ${key} 採納，按 Escape 收起。`
+        : `Next-turn prediction: ${prediction}. Press ${key} to accept or Escape to dismiss.`;
+    }
+
     function composerLabels(locale, acceptKey = 'Tab') {
       const zh = /^zh(?:-|_|$)/i.test(String(locale || ''));
       const key = normalizeAcceptKey(acceptKey);
@@ -78,7 +87,7 @@ window.__ModuleLoader__.load({
         title: 'Next-Turn Ghost', subtitle: 'Same-model next-turn prediction for the DSH composer.',
         enabledTitle: 'Enable next-turn predictions', enabledDesc: 'When off, new replies are not asked for a prediction and existing ghost text hides immediately.',
         lengthTitle: 'Prediction length limit', lengthDesc: 'Sent to the conversation model as a soft target and enforced as the hard display cap. Output is never longer than 300 Unicode characters.',
-        characters: 'characters', keyHintTitle: 'Show the acceptance keycap', keyHintDesc: 'Show Tab ↹ beside a ghost suggestion on wide composers. Tab still accepts when the keycap is hidden.',
+        characters: 'characters', keyHintTitle: 'Show the acceptance keycap', keyHintDesc: 'Show the selected acceptance keycap beside a ghost suggestion on wide composers. That key still works when the keycap is hidden.',
         acceptTitle: 'Acceptance key', acceptDesc: 'Key that turns the ghost suggestion into editable draft text without sending.', acceptTab: 'Tab (recommended)', acceptRight: '→ Right arrow',
         reset: 'Restore defaults', resetDesc: 'Clear all overrides for this plugin and inherit its defaults.',
         loading: 'Loading settings…', unavailable: 'This profile does not expose the plugin settings form.', readonly: 'Settings are read-only in this window.',
@@ -89,7 +98,7 @@ window.__ModuleLoader__.load({
         title: 'Next-Turn Ghost', subtitle: '由同一個對話模型預測你的下一句，顯示在 DSH 空白輸入框。',
         enabledTitle: '啟用下一句預測', enabledDesc: '關閉後，新回覆不再收到預測指示，目前既有的灰字也會立即隱藏。',
         lengthTitle: '預測長度上限', lengthDesc: '同時作為模型指示的軟目標與畫面的硬上限；實際輸出永不超過這個 Unicode 字元數，最高 300。',
-        characters: '字元', keyHintTitle: '顯示採納鍵帽', keyHintDesc: '寬版輸入框建議右側顯示 Tab ↹。鍵帽收起時 Tab 快捷仍有效。',
+        characters: '字元', keyHintTitle: '顯示採納鍵帽', keyHintDesc: '寬版輸入框建議旁顯示目前採納鍵帽。鍵帽收起時所選按鍵仍有效。',
         acceptTitle: '採納按鍵', acceptDesc: '把灰字建議插入成可編輯草稿、不直接送出的按鍵。', acceptTab: 'Tab（推薦）', acceptRight: '→ 右方向鍵',
         reset: '恢復預設值', resetDesc: '清除這個外掛在本 profile 的全部覆寫值。',
         loading: '正在讀取設定…', unavailable: '目前 profile 沒有提供此外掛的設定表單。', readonly: '這個視窗的設定為唯讀。',
@@ -136,7 +145,7 @@ window.__ModuleLoader__.load({
       input: {
         boxSizing: 'border-box', width: '78px', height: '34px', padding: '0 9px', borderRadius: '8px', textAlign: 'center',
         color: 'inherit', background: 'transparent', border: '1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.32))',
-        font: 'inherit', outline: 'none',
+        font: 'inherit', outline: '2px solid transparent', outlineOffset: '2px',
       },
       preset: (active, disabled) => ({
         height: '30px', padding: '0 10px', borderRadius: '8px', cursor: disabled ? 'default' : 'pointer',
@@ -217,11 +226,15 @@ window.__ModuleLoader__.load({
       const [lengthDraft, setLengthDraft] = useState(String(currentLength));
       const [busy, setBusy] = useState('');
       const [error, setError] = useState('');
+      const inFlight = useRef(false);
+      const currentLengthRef = useRef(currentLength);
 
       useEffect(() => { setLengthDraft(String(currentLength)); }, [currentLength]);
+      useEffect(() => { currentLengthRef.current = currentLength; }, [currentLength]);
 
       const commit = async (field, nextValue) => {
-        if (!writable || busy) return false;
+        if (!writable || inFlight.current) return null;
+        inFlight.current = true;
         setBusy(field);
         setError('');
         try {
@@ -231,7 +244,7 @@ window.__ModuleLoader__.load({
         } catch {
           setError(labels.failed);
           return false;
-        } finally { setBusy(''); }
+        } finally { inFlight.current = false; setBusy(''); }
       };
 
       const commitLength = () => {
@@ -244,19 +257,20 @@ window.__ModuleLoader__.load({
         setError('');
         if (parsed === currentLength) return;
         void commit('maxPredictionChars', parsed).then(ok => {
-          if (!ok) setLengthDraft(String(currentLength));
+          if (ok === false) setLengthDraft(String(currentLengthRef.current));
         });
       };
 
       const reset = async () => {
-        if (!writable || busy) return;
+        if (!writable || inFlight.current) return;
+        inFlight.current = true;
         setBusy('reset');
         setError('');
         try {
           const ok = await resetGhostSettings();
           if (!ok) setError(labels.rejected);
         } catch { setError(labels.failed); }
-        finally { setBusy(''); }
+        finally { inFlight.current = false; setBusy(''); }
       };
 
       const disabled = !writable || Boolean(busy);
@@ -303,23 +317,25 @@ window.__ModuleLoader__.load({
               key: limit, type: 'button', disabled, 'aria-label': `${limit} ${labels.characters}`,
               'aria-pressed': currentLength === limit,
               onClick: () => {
-                if (busy) return;
+                if (inFlight.current) return;
                 setLengthDraft(String(limit));
                 setError('');
                 if (limit !== currentLength) {
                   void commit('maxPredictionChars', limit).then(ok => {
-                    if (!ok) setLengthDraft(String(currentLength));
+                    if (ok === false) setLengthDraft(String(currentLengthRef.current));
                   });
                 }
               },
               style: SETTINGS_STYLE.preset(currentLength === limit, disabled),
             }, String(limit))),
             h('input', {
-              type: 'number', inputMode: 'numeric', min: 20, max: 300, step: 10,
+              type: 'number', inputMode: 'numeric', min: 20, max: 300, step: 1,
               'aria-label': labels.lengthTitle, 'data-dsh-next-turn-setting': 'maxPredictionChars',
+              'aria-invalid': error === labels.range ? 'true' : undefined,
               value: lengthDraft, disabled,
               onChange: event => setLengthDraft(event.target.value),
-              onBlur: commitLength,
+              onFocus: event => { event.currentTarget.style.outline = '2px solid var(--dsw-alias-state-business-primary, #4d6bfe)'; },
+              onBlur: event => { event.currentTarget.style.outline = '2px solid transparent'; commitLength(); },
               onKeyDown: event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); } },
               style: SETTINGS_STYLE.input,
             }),
@@ -341,6 +357,8 @@ window.__ModuleLoader__.load({
           h('select', {
             value: acceptKey, disabled, 'aria-label': labels.acceptTitle,
             'data-dsh-next-turn-setting': 'acceptKey',
+            onFocus: event => { event.currentTarget.style.outline = '2px solid var(--dsw-alias-state-business-primary, #4d6bfe)'; },
+            onBlur: event => { event.currentTarget.style.outline = '2px solid transparent'; },
             onChange: event => { void commit('acceptKey', event.target.value); },
             style: { ...SETTINGS_STYLE.input, width: 'auto', padding: '0 8px', textAlign: 'left' },
           },
@@ -417,6 +435,15 @@ window.__ModuleLoader__.load({
      * snapshots referentially stable.
      */
     function encodeLatestPrediction(snapshot) {
+      const nodes = snapshot && snapshot.nodes;
+      if (!nodes || typeof nodes !== 'object') return '';
+      if (predictionCache.has(nodes)) return predictionCache.get(nodes);
+      const value = encodeLatestPredictionUncached(snapshot);
+      predictionCache.set(nodes, value);
+      return value;
+    }
+
+    function encodeLatestPredictionUncached(snapshot) {
       if (!snapshot || !snapshot.nodes) return '';
       let best = null;
       let values;
@@ -472,10 +499,11 @@ window.__ModuleLoader__.load({
       const phase = useInput((s) => s.phase);
       const attachmentIds = useInput((s) => s.attachmentIds);
       const running = useSession((s) => s.running);
-      const ghostSettings = typeof useGhostSettings === 'function' ? useGhostSettings(value => value) : null;
+      const ghostSettings = useGhostSettings(value => value);
       const preferences = ghostSettings && ghostSettings.value ? ghostSettings.value : {};
-      const enabled = preferences.enabled !== false;
-      const showKeyHint = preferences.showKeyHint !== false;
+      const settingsReady = !ghostSettings || ghostSettings.status === 'ready';
+      const enabled = settingsReady && preferences.enabled !== false;
+      const showKeyHint = settingsReady && preferences.showKeyHint !== false;
       const acceptKey = normalizeAcceptKey(preferences.acceptKey);
       const [retiredKey, setRetiredKey] = useState(null);
       const [layout, setLayout] = useState(null);
@@ -489,8 +517,7 @@ window.__ModuleLoader__.load({
         const cut = encoded.indexOf('\u0000');
         if (cut > 0) { activeKey = encoded.slice(0, cut); prediction = encoded.slice(cut + 1); }
       }
-      if (prediction) prediction = cleanPrediction(prediction, clampLength(preferences.maxPredictionChars ?? 140));
-      if (activeKey) lastKeyRef.current = activeKey;
+      if (prediction) prediction = cleanPrediction(prediction, clampLength(settingsReady ? (preferences.maxPredictionChars ?? 140) : 140));
 
       const visible = ghostVisibility({
         prediction,
@@ -502,6 +529,7 @@ window.__ModuleLoader__.load({
         draft,
         attachmentIds,
       });
+      const painted = visible && layout !== null;
 
       // Measure the actual editor line instead of assuming fixed CSS padding.
       // ResizeObserver/listeners replace a body-wide MutationObserver: no work
@@ -573,7 +601,7 @@ window.__ModuleLoader__.load({
       }, [running, retiredKey]);
 
       const accept = () => {
-        if (!visible || !inputActions) return false;
+        if (!painted || !inputActions) return false;
         try {
           const span = inputActions.captureInsertion();
           const ok = inputActions.insertText(prediction, span);
@@ -586,7 +614,7 @@ window.__ModuleLoader__.load({
       };
 
       useEffect(() => {
-        if (!visible || !inputActions) return undefined;
+        if (!painted || !inputActions) return undefined;
         const onCompositionStart = () => { composingUntilRef.current = Infinity; };
         const onCompositionEnd = () => { composingUntilRef.current = Date.now() + 80; };
         window.addEventListener('compositionstart', onCompositionStart, true);
@@ -627,16 +655,20 @@ window.__ModuleLoader__.load({
           window.removeEventListener('compositionend', onCompositionEnd, true);
           window.removeEventListener('keydown', onKeyDown, true);
         };
-      }, [visible, prediction, activeKey, acceptKey, inputActions]);
+      }, [painted, prediction, activeKey, acceptKey, inputActions]);
 
       if (!visible) return null;
-      const labels = composerLabels(uiLocale(), acceptKey);
-      const box = layout || FALLBACK_LAYOUT;
+      if (layout === null) return h('span', {
+        ref: anchorRef, 'data-dsh-next-turn-measure': 'true', 'aria-hidden': 'true',
+        style: { position: 'absolute', width: 0, height: 0, visibility: 'hidden', pointerEvents: 'none' },
+      });
+      const locale = uiLocale();
+      const labels = composerLabels(locale, acceptKey);
+      const box = layout;
       return h(React.Fragment, null,
         h('span', {
           ref: anchorRef,
           'data-dsh-next-turn-ghost': 'true',
-          'data-dsh-next-turn-text': prediction,
           'aria-hidden': 'true',
           style: {
             position: 'absolute', top: box.top, left: box.left,
@@ -648,6 +680,10 @@ window.__ModuleLoader__.load({
             pointerEvents: 'none', userSelect: 'none', zIndex: 5,
           },
         }, prediction),
+        h('span', {
+          role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', 'data-dsh-next-turn-live': 'true',
+          style: { position: 'absolute', width: '1px', height: '1px', padding: 0, margin: '-1px', overflow: 'hidden', clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap', border: 0 },
+        }, ghostAnnouncement(locale, prediction, acceptKey)),
         box.showBadge && showKeyHint ? h('button', {
           type: 'button',
           tabIndex: -1,
@@ -695,7 +731,7 @@ window.__ModuleLoader__.load({
         }, NextTurnSettings))));
       },
       // Pure helpers exposed for offline tests; not used by the slot runtime.
-      __nextTurnTest: { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, extractPrediction, layoutFromRects },
+      __nextTurnTest: { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, ghostAnnouncement, extractPrediction, layoutFromRects },
     };
   },
 });

@@ -90,3 +90,11 @@ Public releases begin at **v0.2.0**. The `0.1.x` entries were local prototype it
 - Snapshot selector：非 iterable／getter throw／iterator throw／Symbol score／malformed turn-step 都安全返回空字串或略過該 node，不再讓壞資料遮蔽較新有效預測。
 - Keyboard：Esc 只在 editable composer 有焦點時攔截；Tab／→ 插入成功才 consume 並停止 propagation；IME compositionstart/end、data-composer-composing、Safari 80ms closing guard、Process key 均不攔截。
 - 公開文件新增 CHANGELOG、SECURITY；送出 PR 的 worker 狀態改存私有 Application Support、永久結果與 lock、disable 防重啟重複、查詢 all-state PR、upstream entry 已存在即停、clone 失敗明確重試。
+
+## v0.7.1
+ 剩餘稽核建議（UX／可存取性／效能）
+- 預測 selector 以 snapshot.nodes 為 key 的 WeakMap 快取，串流期間不再每個快照重掃全部 nodes。
+- 設定寫入改同步 inFlight ref 防重入；拒絕／失敗時 rollback 讀最新 currentLength ref。數字欄 step=1、焦點外框可見、aria-invalid 回饋。
+- ConfigForms 尚未 ready 時不閃現既有灰字／鍵帽／錯誤字數；hook 無條件呼叫，lastKeyRef 不再 render 期間寫入。
+- 灰字改用實際量測 layout 才顯示；未量測只掛隱藏 sentinel，不顯示猜測座標、也不攔鍵盤。
+- aria-live polite 狀態提供完整 suggestion＋目前採納鍵／Esc 指示；移除多餘 data prediction 屬性。鍵帽說明改成依所選鍵的通用文案。

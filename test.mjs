@@ -70,7 +70,7 @@ const plugin = moduleRecord.factory((name) => {
   assert.equal(name, 'react');
   return fakeReact;
 });
-const { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, extractPrediction, layoutFromRects } = plugin.__nextTurnTest;
+const { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, ghostAnnouncement, extractPrediction, layoutFromRects } = plugin.__nextTurnTest;
 
 const registrations = [];
 const formEffects = [];
@@ -210,6 +210,8 @@ assert.match(composerLabels('zh-TW', 'Right').title, /→ 採納預測/);
 assert.equal(composerLabels('en-US', 'Right').badge, '→');
 assert.equal(normalizeAcceptKey('Right'), 'Right');
 assert.equal(normalizeAcceptKey('anything'), 'Tab');
+assert.match(ghostAnnouncement('zh-TW', '下一句', 'Right'), /下一句預測：下一句。按 → 採納/);
+assert.match(ghostAnnouncement('en-US', 'next', 'Tab'), /Press Tab to accept or Escape/);
 assert.equal(clampLength(2), 20);
 assert.equal(clampLength(999), 300);
 assert.equal(clampLength('oops'), 140);
