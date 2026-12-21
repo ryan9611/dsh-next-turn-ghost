@@ -145,10 +145,16 @@ window.__ModuleLoader__.load({
 
     function updatePreferenceProfile(sourceProfile, chosenFeatures, rejectedFeatures, source = 'selection') {
       const next = normalizePersonalization(sourceProfile);
-      if (!chosenFeatures || !rejectedFeatures.length) return next;
+      if (!chosenFeatures) return next;
+      // Real user-authored messages teach even when there was no ghost at all.
+      // Compare their normalized features with a fixed neutral midpoint.
+      const references = rejectedFeatures && rejectedFeatures.length
+        ? rejectedFeatures
+        : (source === 'authored' ? [{ concise: 0, action: 0.5, question: 0.5, technical: 0.25 }] : []);
+      if (!references.length) return next;
       for (const key of FEATURE_KEYS) next.weights[key] *= 0.995;
       const rate = source === 'authored' ? 0.18 : 0.4;
-      for (const other of rejectedFeatures) {
+      for (const other of references) {
         if (!other) continue;
         for (const key of FEATURE_KEYS) {
           next.weights[key] = Math.max(-2, Math.min(2, next.weights[key] + rate * (chosenFeatures[key] - other[key])));
@@ -195,8 +201,8 @@ window.__ModuleLoader__.load({
     }
 
     function rememberAuthored(text, predictions, enabled) {
-      if (!enabled || !String(text || '').trim() || !predictions.length) return;
-      writePersonalization(updatePreferenceProfile(readPersonalization(), candidateFeatures(text), predictions.map(candidateFeatures), 'authored'));
+      if (!enabled || !String(text || '').trim()) return;
+      writePersonalization(updatePreferenceProfile(readPersonalization(), candidateFeatures(text), (predictions || []).map(candidateFeatures), 'authored'));
     }
 
     function rememberDismissal(enabled) {
@@ -283,7 +289,7 @@ window.__ModuleLoader__.load({
         lengthTitle: 'Prediction length limit', lengthDesc: 'Sent to the conversation model as a soft target and enforced as the hard display cap. Output is never longer than 300 Unicode characters.',
         characters: 'characters', keyHintTitle: 'Show the acceptance keycap', keyHintDesc: 'Show the selected acceptance keycap beside a ghost suggestion on wide composers. That key still works when the keycap is hidden.',
         actionableTitle: 'Only show actionable candidates', actionableDesc: 'Experimental lexical filter: hide acknowledgements, echo questions and observations without an executable next action. If none remain, no ghost is shown. May hide valid discussion prompts.',
-        personalizationTitle: 'Learn locally from my choices', personalizationDesc: 'Personalizes candidate ranking on this device using aggregate numeric features only. Selecting a lower-ranked candidate or typing and sending your own wording supplies learning signals; raw text is never stored by personalization.',
+        personalizationTitle: 'Learn locally from my choices', personalizationDesc: 'Personalizes candidate ranking on this device using aggregate numeric features only. Selecting a lower-ranked candidate or sending any message you typed yourself supplies learning signals, even when no ghost was shown; raw text is never stored by personalization.',
         learnedLabel: 'What has been learned', clearLearned: 'Clear learned data', clearLearnedDesc: 'Delete local preference weights and counters. Settings are unchanged.',
         acceptTitle: 'Acceptance key', acceptDesc: 'Key that turns the ghost suggestion into editable draft text without sending.', acceptTab: 'Tab (recommended)', acceptRight: '→ Right arrow',
         reset: 'Restore defaults', resetDesc: 'Clear all overrides for this plugin and inherit its defaults.',
@@ -297,7 +303,7 @@ window.__ModuleLoader__.load({
         lengthTitle: '預測長度上限', lengthDesc: '同時作為模型指示的軟目標與畫面的硬上限；實際輸出永不超過這個 Unicode 字元數，最高 300。',
         characters: '字元', keyHintTitle: '顯示採納鍵帽', keyHintDesc: '寬版輸入框建議旁顯示目前採納鍵帽。鍵帽收起時所選按鍵仍有效。',
         actionableTitle: '只顯示可行動候選', actionableDesc: '實驗性字面過濾：隱藏確認詞、回音反問與沒有可執行下一步的觀察句；全部被過濾時不顯示灰字。可能藏掉有價值的討論提問。',
-        personalizationTitle: '在本機從我的選擇學習', personalizationDesc: '只以彙總的數值特徵在本機調整候選排序。主動選較後候選、或親手輸入並送出時提供訊號；個人化不會保存原始句子。',
+        personalizationTitle: '在本機從我的選擇學習', personalizationDesc: '只以彙總的數值特徵在本機調整候選排序。主動選較後候選、或親手輸入並送出任何訊息（即使當下沒有灰字）都會提供訊號；個人化不保存原始句子。',
         learnedLabel: '目前學到的偏好', clearLearned: '清除學習資料', clearLearnedDesc: '刪除本機偏好權重與計數，不改動外掛設定。',
         acceptTitle: '採納按鍵', acceptDesc: '把灰字建議插入成可編輯草稿、不直接送出的按鍵。', acceptTab: 'Tab（推薦）', acceptRight: '→ 右方向鍵',
         reset: '恢復預設值', resetDesc: '清除這個外掛在本 profile 的全部覆寫值。',

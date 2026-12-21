@@ -161,3 +161,10 @@ Public releases begin at **v0.2.0**. The `0.1.x` entries were local prototype it
 - 每次更新輕微 decay 0.995、weights 夾在 ±2；少於 3 signals 不合個人化重排，3+ 才以 confidence=s/(s+5)、原排名小 prior 和個人特徵分數混合排序。純函式可測、可關、可清。
 - 設定頁第六開關「在本機從我的選擇學習」，顯示 learned summary 與 signals 計數，提供「清除學習資料」只刪本地統計不改 Config。Esc 只記 dismissed count；單純打字覆蓋/刪除恢復不算拒絕。
 - React/jsdom 真實整合覆蓋：Down+Tab 寫入 selections=1、typed submit 寫入 authored=1、localStorage 無原文、3 signals 後重排、關閉恢復 host 排名且不刪 weights、clear 立即刪除。
+
+
+## v0.11.0 從所有親手送出的訊息學習
+- 擴大 authored 訊號：使用者每次親手輸入／改寫並實際送出的訊息都學習，不論當時有無灰字、有沒有候選（以前無 prediction 會跳過）。仍只存在本機 numeric aggregate，不存原文。
+- 有候選時用使用者實際特徵與候選 pairwise；無候選時與固定 neutral midpoint (concise0/action.5/question.5/technical.25) 比較，rate 0.18、decay0.995、±2 bound。累計3有效訊號才可重排。
+- 原封不動送出已接受 prediction 仍排除；使用者改寫後送出　視為 authored（代表修正後真正風格）。
+- React/jsdom 新增：完全無 prediction/ghost 時輸入「為什麼？」並送出 → samples/authored=1、weights朝向 concise/question、localStorage不含原文；純函式驗證4次 authored-only 可把「為什麼？」排在長命令前。

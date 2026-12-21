@@ -273,6 +273,19 @@ function mountGhost(overrides = {}) {
   assert.ok(!localStorage.getItem(PERSONALIZATION_KEY).includes('先補文件'), 'authored feedback stores features only');
   await t.cleanup();
   clearPersonalization();
+  liveNodes = [];
+  t = mountGhost({ settings: { status: 'ready', value: { enabled: true, personalization: true }, writable: true } });
+  await t.update({});
+  assert.equal(t.ghost(), null);
+  await t.update({ input: { draft: '為什麼？', phase: 'plain', attachmentIds: [] } });
+  await t.update({ input: { draft: '', phase: 'plain', attachmentIds: [] }, session: { running: true } });
+  profile = readPersonalization();
+  assert.equal(profile.samples, 1, 'a real sent user message is learned even with no prediction/ghost');
+  assert.equal(profile.authored, 1);
+  assert.ok(profile.weights.concise > 0 && profile.weights.question > 0);
+  assert.ok(!localStorage.getItem(PERSONALIZATION_KEY).includes('為什麼'), 'actual sent text is never stored');
+  await t.cleanup();
+  clearPersonalization();
 }
 
 // 8. Settings page mounts with real hooks and writes defaults/controls.

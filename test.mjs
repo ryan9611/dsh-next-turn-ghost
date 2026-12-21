@@ -157,6 +157,13 @@ assert.doesNotMatch(host.NEXT_TURN_INSTRUCTION, /ACTIONABLE-ONLY SETTING IS ON/)
   const authored = updatePreferenceProfile(learned, candidateFeatures('好'), [conciseAction], 'authored');
   assert.equal(authored.authored, 1);
   assert.equal(authored.selections, 3);
+  let authoredOnly = normalizePersonalization(null);
+  for (let i = 0; i < 4; i++) authoredOnly = updatePreferenceProfile(authoredOnly, candidateFeatures('為什麼？'), [], 'authored');
+  assert.equal(authoredOnly.samples, 4);
+  assert.equal(authoredOnly.authored, 4);
+  assert.ok(authoredOnly.weights.concise > 0.5 && authoredOnly.weights.question > 0);
+  assert.deepEqual(Array.from(rerankPredictions(['請先幫我跑完整的整合測試並回報結果。', '為什麼？'], authoredOnly)), ['為什麼？', '請先幫我跑完整的整合測試並回報結果。']);
+  assert.match(describePersonalization(authoredOnly, 'zh-TW'), /偏好精簡/);
 }
 {
   const ranked = { ...settled, data: { ...settled.data, blocks: [{ kind: 'text', text: 'Answer.\n\n[dsh-next-turn]: # "DSH_NEXT_TURN: 先跑測試 ⟂ 先補文件 ⟂ 先發版"' }] } };
