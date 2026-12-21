@@ -501,7 +501,11 @@ window.__ModuleLoader__.load({
       const running = useSession((s) => s.running);
       const ghostSettings = useGhostSettings(value => value);
       const preferences = ghostSettings && ghostSettings.value ? ghostSettings.value : {};
-      const settingsReady = !ghostSettings || ghostSettings.status === 'ready';
+      // Only an explicitly in-flight ConfigForms read may withhold an
+      // already-generated suggestion. Some profiles never project a writable
+      // form (status "unavailable"); that must fall back to defaults rather
+      // than silently disabling the whole feature.
+      const settingsReady = !ghostSettings || ghostSettings.status !== 'loading';
       const enabled = settingsReady && preferences.enabled !== false;
       const showKeyHint = settingsReady && preferences.showKeyHint !== false;
       const acceptKey = normalizeAcceptKey(preferences.acceptKey);
