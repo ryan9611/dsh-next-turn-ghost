@@ -1047,8 +1047,10 @@ test('host eligibility: zero and non-positive or missing depth do not exclude', 
 test('host instruction: default instruction documents the exact reference-definition convention', () => {
   const text = host.buildInstruction();
   assert.equal(text, host.NEXT_TURN_INSTRUCTION);
-  assert.ok(text.includes('[dsh-next-turn]: # "DSH_NEXT_TURN: <prediction>"'));
-  assert.match(text, /one line only/i);
+  assert.ok(text.includes('[dsh-next-turn]: # "DSH_NEXT_TURN: <candidate 1> ⟂ <candidate 2> ⟂ <candidate 3>"'));
+  assert.match(text, /2–3 DISTINCT plausible messages/);
+  assert.match(text, /Rank them most-likely first/);
+  assert.match(text, /SAME definition line/i);
   assert.match(text, /never over 140 characters/);
   assert.match(text, /never inside a fenced code block/);
   assert.match(text, /do not put line breaks, backticks, straight double quotes/i);

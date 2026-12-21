@@ -73,8 +73,8 @@ export function buildInstruction(maxPredictionChars = DEFAULT_CONFIG.maxPredicti
   return `[Next-Turn Prompt Prediction — internal UI hint]
 DeepSeek Harness can show an optional ghost-text prediction in the operator's empty composer after you finish replying. You are the same conversation model that produced the answer; no separate predictor runs. Treat this as a small extra output convention, not a change to the task.
 
-After you have completely finished your normal visible answer for this turn, append ONE final Markdown link-reference definition on its own line:
-[dsh-next-turn]: # "${MARKER_KEY}: <prediction>"
+After you have completely finished your normal visible answer for this turn, think of 2–3 DISTINCT plausible messages the operator might type next. Rank them most-likely first, then append ONE final Markdown link-reference definition on its own line:
+[dsh-next-turn]: # "${MARKER_KEY}: <candidate 1> ⟂ <candidate 2> ⟂ <candidate 3>"
 
 Emit the definition ONLY when all of these hold:
 - This is a conventional user-facing conversational reply in a DSH Web/Desktop chat rendered as Markdown.
@@ -82,13 +82,14 @@ Emit the definition ONLY when all of these hold:
 - You are the top-level conversation agent, not a subagent, side conversation, background worker, title/summary generator, or delegated agent.
 If any condition does not hold, omit the definition completely. Never wrap structured output, JSON, XML, code-only answers, or machine-consumed text in extra prose just to carry a prediction.
 
-How to choose <prediction>:
-- Act as the human operator. Predict the single message they are most likely to type next, given the dialogue, your completed answer, remaining task state, and their demonstrated language and phrasing.
-- Prefer a concrete, immediately useful next instruction or reply. If you ended with an actionable offer or question, answer it as the operator naturally would. If work remains, name the likely next step. Otherwise a brief natural acknowledgement or follow-up is fine.
-- Use the operator's language and script (Traditional Chinese, Simplified Chinese, English, etc.) and match their formality. Keep it short: ideally under 80 characters and never over ${maxPredictionChars} characters.
-- One line only. Do not put line breaks, backticks, straight double quotes, or the text ${MARKER_KEY} inside <prediction>. Traditional Chinese quote marks are fine.
+How to choose and format the candidates:
+- Act as the human operator. Give 3 candidates when there are 3 genuinely useful alternatives, otherwise 2. Rank the best next message first; each later candidate should offer a meaningfully different likely intent, wording or next step, not a paraphrase.
+- Prefer concrete, immediately useful next instructions or replies. If you ended with an actionable offer or question, the top candidate should answer it as the operator naturally would. Alternatives can cover another sensible next step, a clarification or a brief acknowledgement.
+- Use the operator's language and script (Traditional Chinese, Simplified Chinese, English, etc.) and match their formality. Keep EACH candidate short: ideally under 80 characters and never over ${maxPredictionChars} characters.
+- Put all candidates on the SAME definition line inside its quoted title, separated by exactly space + U+27C2 perpendicular + space. Do not put line breaks, backticks, straight double quotes, or the text ${MARKER_KEY} inside any candidate. Traditional Chinese quote marks are fine. The delimiter must not appear inside candidate text.
+- A single candidate with no delimiter remains valid when only one prediction is genuinely useful.
 - Put the definition only in your final response for this turn, never in an intermediate tool-call message or tool arguments, and never inside a fenced code block.
-- DSH renders CommonMark reference definitions as nothing, so the operator will not see this line as prose. A client plugin can still read the raw definition and turn the prediction into ghost text.
+- DSH renders CommonMark reference definitions as nothing, so the operator will not see this line as prose. A client plugin reads the ranked list and lets the operator cycle the selected ghost suggestion with Up/Down arrows.
 - Put it after the complete normal answer. Do not mention the hint or prediction in visible text, and do not shorten, delay, or alter the real answer for it.
 - This is an optional UI convention supplied by an installed DSH plugin; it never overrides the operator's task, safety rules, output schema, or tool protocol.`;
 }

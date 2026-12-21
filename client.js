@@ -8,6 +8,8 @@ window.__ModuleLoader__.load({
     const useIsoLayoutEffect = React.useLayoutEffect || useEffect;
 
     const MARKER = 'DSH_NEXT_TURN';
+    const CANDIDATE_SEP = '\u27c2';
+    const CANDIDATE_UNIT = '\u001f';
     const SETTINGS_NAMESPACE = 'dsh-next-turn-ghost';
     // Client safety bound; the host asks for <=140 by default and allows up to 300.
     const MAX_CHARS = 300;
@@ -40,6 +42,20 @@ window.__ModuleLoader__.load({
       return s;
     }
 
+    /** Split a ranked title by ⟂, clean each candidate and remove duplicates. */
+    function cleanCandidates(raw, maxChars = MAX_CHARS) {
+      const seen = new Set();
+      const out = [];
+      for (const part of String(raw || '').split(/\s*\u27c2\s*/u)) {
+        const text = cleanPrediction(part, maxChars);
+        if (!text || seen.has(text)) continue;
+        seen.add(text);
+        out.push(text);
+        if (out.length === 5) break;
+      }
+      return out;
+    }
+
     /**
      * Draft text only covers the suggestion while it is non-empty. It must not
      * permanently retire the suggestion: deleting the draft restores it.
@@ -62,12 +78,14 @@ window.__ModuleLoader__.load({
       return value === 'Right' ? 'Right' : 'Tab';
     }
 
-    function ghostAnnouncement(locale, prediction, acceptKey = 'Tab') {
+    function ghostAnnouncement(locale, prediction, acceptKey = 'Tab', candidateIndex = 0, candidateCount = 1) {
       const zh = /^zh(?:-|_|$)/i.test(String(locale || ''));
       const key = normalizeAcceptKey(acceptKey) === 'Right' ? '→' : 'Tab';
+      const rankedZh = candidateCount > 1 ? `（第 ${candidateIndex + 1}／${candidateCount} 個，上下方向鍵切換）` : '';
+      const rankedEn = candidateCount > 1 ? ` (choice ${candidateIndex + 1} of ${candidateCount}; Up/Down switches)` : '';
       return zh
-        ? `下一句預測：${prediction}。按 ${key} 採納，按 Escape 收起。`
-        : `Next-turn prediction: ${prediction}. Press ${key} to accept or Escape to dismiss.`;
+        ? `下一句預測${rankedZh}：${prediction}。按 ${key} 採納，按 Escape 收起。`
+        : `Next-turn prediction${rankedEn}: ${prediction}. Press ${key} to accept or Escape to dismiss.`;
     }
 
     function composerLabels(locale, acceptKey = 'Tab') {
@@ -486,11 +504,10 @@ window.__ModuleLoader__.load({
         : (best.data.finalNode && Array.isArray(best.data.finalNode.blocks) ? best.data.finalNode.blocks : []);
       const raw = blocks.filter((b) => b && b.kind === 'text').map((b) => String(b.text || '')).join('\n');
       if (!raw || (!/\[dsh-next-turn\]/i.test(raw) && !raw.includes(MARKER))) return '';
-      const candidate = extractPrediction(raw);
-      const text = cleanPrediction(candidate);
-      if (!text) return '';
+      const candidates = cleanCandidates(extractPrediction(raw));
+      if (!candidates.length) return '';
       const key = String(best.node.key || best.node.id || `${best.data.turn}:${best.data.step}`);
-      return key + '\u0000' + text;
+      return key + '\u0000' + candidates.join(CANDIDATE_UNIT);
     }
 
     function NextTurnGhost(props) {
@@ -507,17 +524,25 @@ window.__ModuleLoader__.load({
       const acceptKey = normalizeAcceptKey(preferences.acceptKey);
       const [retiredKey, setRetiredKey] = useState(null);
       const [layout, setLayout] = useState(null);
+      const [candidateIndex, setCandidateIndex] = useState(0);
       const anchorRef = useRef(null);
       const lastKeyRef = useRef(null);
       const composingUntilRef = useRef(0);
 
       let activeKey = '';
-      let prediction = '';
+      let predictions = [];
       if (typeof encoded === 'string' && encoded) {
         const cut = encoded.indexOf('\u0000');
-        if (cut > 0) { activeKey = encoded.slice(0, cut); prediction = encoded.slice(cut + 1); }
+        if (cut > 0) {
+          activeKey = encoded.slice(0, cut);
+          const limit = clampLength(preferences.maxPredictionChars ?? 140);
+          predictions = encoded.slice(cut + 1).split(CANDIDATE_UNIT)
+            .map(text => cleanPrediction(text, limit)).filter(Boolean);
+        }
       }
-      if (prediction) prediction = cleanPrediction(prediction, clampLength(preferences.maxPredictionChars ?? 140));
+      const candidateCount = predictions.length;
+      const selectedIndex = candidateCount ? candidateIndex % candidateCount : 0;
+      const prediction = predictions[selectedIndex] || '';
 
       const visible = ghostVisibility({
         prediction,
@@ -529,6 +554,7 @@ window.__ModuleLoader__.load({
         draft,
         attachmentIds,
       });
+      useEffect(() => { setCandidateIndex(0); }, [activeKey]);
 
       // Measure the actual editor line instead of assuming fixed CSS padding.
       // ResizeObserver/listeners replace a body-wide MutationObserver: no work
@@ -636,6 +662,13 @@ window.__ModuleLoader__.load({
             setRetiredKey(activeKey);
             return;
           }
+          if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && candidateCount > 1
+            && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
+            event.preventDefault();
+            event.stopPropagation();
+            setCandidateIndex(index => (index + (event.key === 'ArrowDown' ? 1 : candidateCount - 1)) % candidateCount);
+            return;
+          }
           if (event.key !== acceptEventKey || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
           try {
             const span = inputActions.captureInsertion();
@@ -654,7 +687,7 @@ window.__ModuleLoader__.load({
           window.removeEventListener('compositionend', onCompositionEnd, true);
           window.removeEventListener('keydown', onKeyDown, true);
         };
-      }, [visible, prediction, activeKey, acceptKey, inputActions]);
+      }, [visible, prediction, activeKey, acceptKey, candidateCount, inputActions]);
 
       if (!visible) return null;
       const locale = uiLocale();
@@ -678,7 +711,7 @@ window.__ModuleLoader__.load({
         h('span', {
           role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', 'data-dsh-next-turn-live': 'true',
           style: { position: 'absolute', width: '1px', height: '1px', padding: 0, margin: '-1px', overflow: 'hidden', clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap', border: 0 },
-        }, ghostAnnouncement(locale, prediction, acceptKey)),
+        }, ghostAnnouncement(locale, prediction, acceptKey, selectedIndex, candidateCount)),
         box.showBadge && showKeyHint ? h('button', {
           type: 'button',
           tabIndex: -1,
@@ -694,7 +727,7 @@ window.__ModuleLoader__.load({
             background: 'transparent', color: 'var(--dsw-alias-label-caption, #81858c)',
             fontFamily: 'inherit', fontSize: '11px', lineHeight: '16px', cursor: 'pointer', opacity: 0.82,
           },
-        }, labels.badge) : null
+        }, candidateCount > 1 ? `${selectedIndex + 1}/${candidateCount} ${labels.badge}` : labels.badge) : null
       );
     }
 
@@ -726,7 +759,7 @@ window.__ModuleLoader__.load({
         }, NextTurnSettings))));
       },
       // Pure helpers exposed for offline tests; not used by the slot runtime.
-      __nextTurnTest: { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, ghostAnnouncement, extractPrediction, layoutFromRects, NextTurnGhost, NextTurnSettings },
+      __nextTurnTest: { encodeLatestPrediction, cleanPrediction, cleanCandidates, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, ghostAnnouncement, extractPrediction, layoutFromRects, NextTurnGhost, NextTurnSettings },
     };
   },
 });

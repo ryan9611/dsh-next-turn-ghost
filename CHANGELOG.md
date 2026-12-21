@@ -108,3 +108,11 @@ Public releases begin at **v0.2.0**. The `0.1.x` entries were local prototype it
 
 - 新增 react-integration.test.mjs：真實 React 19 createRoot + jsdom 掛載 NextTurnGhost／NextTurnSettings，覆蓋穩定 nodes store 更新、灰字出現／打字覆蓋／刪除恢復、Tab/→ 採納、插入失敗不吞鍵、焦點外 Esc 不攔截、設定頁 mount 與寫入。
 - devDependencies 僅供 CI／本地測試，不進 runtime bundle。
+
+
+## v0.8.0 多候選預測與上下鍵切換
+
+- 同一個對話模型每輪可在隱藏 definition 內輸出 2–3 個 ranked 不同下一步，以 U+27C2 `⟂` 分隔；舊單一 candidate 仍向後兼容。
+- Overlay 初始選最高排名；`↑/↓` 在候選間循環，`Tab` 或設定之 `→` 只把目前選中的候選插入真正草稿，不自動送出。無量測／未顯示時不攔鍵。
+- 多候選時鍵帽顯示 `1/3` 等位置；`aria-live` 播報第幾個及上下鍵切換提示。去重、個別 Unicode 安全截斷並保留 300 安全硬上限。
+- 真 React/jsdom integration 新增 ranked 三個候選：Down 1→2→3→1、Up wrap 到3、只接受選中第三個。

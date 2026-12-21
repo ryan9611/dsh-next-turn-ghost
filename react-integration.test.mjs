@@ -131,7 +131,34 @@ function mountGhost(overrides = {}) {
   await t.cleanup();
 }
 
-// 3. Settings page mounts with real hooks and writes defaults/controls.
+// 3. Ranked predictions cycle with Up/Down and only the selected one is accepted.
+{
+  const ranked = {
+    ...settled,
+    data: { ...settled.data, blocks: [{ kind: 'text', text: 'Answer.\n\n[dsh-next-turn]: # "DSH_NEXT_TURN: 先跑測試 ⟂ 先補文件 ⟂ 先發版"' }] },
+  };
+  liveNodes = [ranked];
+  const t = mountGhost({ settings: { status: 'ready', value: { enabled: true, acceptKey: 'Tab', showKeyHint: true }, writable: true } });
+  await t.update({});
+  assert.equal(t.ghost().textContent, '先跑測試');
+  assert.match(t.card.querySelector('[data-dsh-next-turn-badge]').textContent, /^1\/3 Tab ↹$/);
+  Object.defineProperty(document, 'activeElement', { value: t.editable, configurable: true });
+  const press = async key => act(async () => {
+    t.editable.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  });
+  await press('ArrowDown');
+  assert.equal(t.ghost().textContent, '先補文件');
+  assert.match(t.ghost().parentElement.querySelector('[data-dsh-next-turn-live]').textContent, /第 2／3 個/);
+  await press('ArrowDown'); assert.equal(t.ghost().textContent, '先發版');
+  await press('ArrowDown'); assert.equal(t.ghost().textContent, '先跑測試');
+  await press('ArrowUp'); assert.equal(t.ghost().textContent, '先發版');
+  await press('Tab');
+  assert.equal(t.calls.at(-1).text, '先發版');
+  assert.equal(t.ghost(), null);
+  await t.cleanup();
+}
+
+// 4. Settings page mounts with real hooks and writes defaults/controls.
 {
   const host = document.createElement('div'); document.body.append(host);
   const root = createRoot(host);

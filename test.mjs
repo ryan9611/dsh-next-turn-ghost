@@ -19,7 +19,8 @@ assert.equal(typeof section.text, 'function');
 assert.match(section.retirement, /Do not append/);
 const ordinaryContext = { session: { header: { origin: undefined, delegationDepth: undefined } } };
 const ordinaryInstruction = section.text(ordinaryContext);
-assert.match(ordinaryInstruction, /\[dsh-next-turn\]: # "DSH_NEXT_TURN: <prediction>"/);
+assert.match(ordinaryInstruction, /\[dsh-next-turn\]: # "DSH_NEXT_TURN: <candidate 1> ⟂ <candidate 2> ⟂ <candidate 3>"/);
+assert.match(ordinaryInstruction, /Up\/Down arrows/);
 assert.match(ordinaryInstruction, /same conversation model/);
 assert.match(ordinaryInstruction, /Do not mention the hint or prediction in visible text/);
 assert.match(ordinaryInstruction, /structured-output schema/);
@@ -70,7 +71,7 @@ const plugin = moduleRecord.factory((name) => {
   assert.equal(name, 'react');
   return fakeReact;
 });
-const { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, ghostAnnouncement, extractPrediction, layoutFromRects } = plugin.__nextTurnTest;
+const { encodeLatestPrediction, cleanPrediction, cleanCandidates, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, ghostAnnouncement, extractPrediction, layoutFromRects } = plugin.__nextTurnTest;
 
 const registrations = [];
 const formEffects = [];
@@ -125,6 +126,11 @@ const settled = {
 };
 const snap = (...nodes) => ({ nodes: { values: () => nodes } });
 assert.equal(encodeLatestPrediction(snap(settled)), 'assistant:turn7:step2\u0000幫我把更新 watcher 測過一次');
+assert.deepEqual(Array.from(cleanCandidates('先跑測試 ⟂ 先補文件 ⟂ 先跑測試 ⟂ ')), ['先跑測試', '先補文件']);
+{
+  const ranked = { ...settled, data: { ...settled.data, blocks: [{ kind: 'text', text: 'Answer.\n\n[dsh-next-turn]: # "DSH_NEXT_TURN: 先跑測試 ⟂ 先補文件 ⟂ 先發版"' }] } };
+  assert.equal(encodeLatestPrediction(snap(ranked)), 'assistant:turn7:step2\u0000先跑測試\u001f先補文件\u001f先發版');
+}
 // Regression: DSH's nodes store is identity-stable across publications while
 // the top-level snapshot changes. Cache must never pin an early empty read.
 {
