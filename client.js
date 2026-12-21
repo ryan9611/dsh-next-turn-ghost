@@ -240,7 +240,9 @@ window.__ModuleLoader__.load({
         }
         setError('');
         if (parsed === currentLength) return;
-        void commit('maxPredictionChars', parsed);
+        void commit('maxPredictionChars', parsed).then(ok => {
+          if (!ok) setLengthDraft(String(currentLength));
+        });
       };
 
       const reset = async () => {
@@ -297,7 +299,16 @@ window.__ModuleLoader__.load({
             [80, 140, 220].map(limit => h('button', {
               key: limit, type: 'button', disabled, 'aria-label': `${limit} ${labels.characters}`,
               'aria-pressed': currentLength === limit,
-              onClick: () => { if (!busy) { setLengthDraft(String(limit)); setError(''); if (limit !== currentLength) void commit('maxPredictionChars', limit); } },
+              onClick: () => {
+                if (busy) return;
+                setLengthDraft(String(limit));
+                setError('');
+                if (limit !== currentLength) {
+                  void commit('maxPredictionChars', limit).then(ok => {
+                    if (!ok) setLengthDraft(String(currentLength));
+                  });
+                }
+              },
               style: SETTINGS_STYLE.preset(currentLength === limit, disabled),
             }, String(limit))),
             h('input', {
