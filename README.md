@@ -1,8 +1,8 @@
 # DSH Next-Turn Ghost
 
-English | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md)
+[English](README.md) | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md)
 
-**Version 0.9.2** · MIT · DeepSeek Harness Web/Desktop plugin
+**Version 0.9.3** · MIT · DeepSeek Harness Web/Desktop plugin
 
 Same-model next-message predictions as gray ghost text in the empty composer. The trailing hidden Markdown definition is written by the conversation model itself: no second inference, auxiliary route, API key, telemetry, or external endpoint.
 

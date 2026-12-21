@@ -1,8 +1,8 @@
 # DSH Next-Turn Ghost
 
-English | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md)
+[English](README.md) | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md)
 
-**버전 0.9.2** · MIT · DeepSeek Harness Web/Desktop 플러그인
+**버전 0.9.3** · MIT · DeepSeek Harness Web/Desktop 플러그인
 
 답변 중인 같은 모델이 응답 끝의 숨겨진 Markdown 정의에 다음 입력을 예측해 빈 입력창에 회색 고스트 텍스트로 표시합니다. 추가 추론, 보조 모델, API 키, 텔레메트리, 외부 엔드포인트가 없습니다.
 

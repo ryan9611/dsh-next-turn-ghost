@@ -146,3 +146,9 @@ Public releases begin at **v0.2.0**. The `0.1.x` entries were local prototype it
 ## v0.9.2 多語言公開 README
 - 更新公開 README 至現行功能：排序多候選、Up/Down、Tab/Right、actionableOnly、穩定快取、IME guard、測試與 0.9.x 限制；清除仍寫 v0.6.1 的舊文案。
 - 新增語言切換：English、繁體中文、简体中文、日本語、한국어、Español；全部附於 npm/GitHub Release 檔案白名單，不影響 runtime。
+
+
+## v0.9.3 README 排版與翻譯校對
+- 六語系語言列全部改成一致的可點連結（English 也可回首頁）。
+- 繁中／簡中安裝步驟與自架 index 說明補成當地語言，不再混雜英文段落。
+- 驗證每份表格欄數、圍欄、相對連結、六語互鏈、GitHub 與 npm tarball 清單；runtime 不變。

@@ -1,8 +1,8 @@
 # DSH Next-Turn Ghost
 
-English | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md)
+[English](README.md) | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md)
 
-**版本 0.9.2** · MIT · DeepSeek Harness Web/Desktop 插件
+**版本 0.9.3** · MIT · DeepSeek Harness Web/Desktop 插件
 
 由正在回答的同一个模型在回复末尾写入隐藏定义，在空白输入框显示灰色下一句预测。不增加第二次推理、辅助模型、API key、遥测或外部端点。
 
@@ -18,11 +18,11 @@ English | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [�
 
 ## 从 GitHub 安装
 
-1. In DeepSeek Harness open **Plugins → Discover → Add index source**.
-2. Paste `https://github.com/ryan9611/dsh-next-turn-ghost`.
-3. Open **Settings → Next-Turn Ghost** to configure the plugin.
+1. 在 DeepSeek Harness 打开 **插件 → 发现 → 添加 index 来源**。
+2. 粘贴 `https://github.com/ryan9611/dsh-next-turn-ghost`。
+3. 打开 **设置 → Next-Turn Ghost** 调整插件选项。
 
-This is currently a self-published GitHub index source, not a confirmed default dshmarket listing. Releases also provide prebuilt `.tgz` assets. No npm publication is required for this install path.
+目前这是自行发布的 GitHub index 来源，尚未确认列入 dshmarket 默认清单；Release 另提供预打包 `.tgz`，此安装路径不需要 npm 发布。
 
 ## 设置
 

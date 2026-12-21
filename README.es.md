@@ -1,8 +1,8 @@
 # DSH Next-Turn Ghost
 
-English | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md)
+[English](README.md) | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md)
 
-**Versión 0.9.2** · MIT · Complemento Web/Desktop para DeepSeek Harness
+**Versión 0.9.3** · MIT · Complemento Web/Desktop para DeepSeek Harness
 
 El mismo modelo que responde añade al final una definición Markdown oculta con posibles mensajes siguientes; el compositor vacío los muestra como texto fantasma. Sin segunda inferencia, modelo auxiliar, clave API, telemetría ni endpoint externo.
 
