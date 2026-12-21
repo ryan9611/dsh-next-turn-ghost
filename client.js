@@ -16,18 +16,21 @@ window.__ModuleLoader__.load({
     // treat the literal DSH_NEXT_TURN token as a placeholder and omit it.
     // Both forms are safe: DSH renders every link-reference definition as
     // nothing, and matching both prevents valid predictions from vanishing.
-    const KEY_PREFIX_RE = /^[ \t]*DSH_NEXT_TURN[ \t]*[:：][ \t]*/;
+    const KEY_PREFIX_RE = /^[ \t]*DSH_NEXT_TURN[ \t]*[:：][ \t]*/i;
     // CommonMark allows at most three leading spaces for a top-level
     // definition. Four spaces is an indented code block, never a prediction.
     const LINK_RE = /^ {0,3}\[dsh-next-turn\]:[ \t]*#[ \t]*(?:"[ \t]*(?:DSH_NEXT_TURN[ \t]*[:：][ \t]*)?([^\r\n"]*?)[ \t]*"|'[ \t]*(?:DSH_NEXT_TURN[ \t]*[:：][ \t]*)?([^\r\n']*?)[ \t]*'|\([ \t]*(?:DSH_NEXT_TURN[ \t]*[:：][ \t]*)?([^\r\n)]*?)[ \t]*\))[ \t]*$/i;
 
     function cleanPrediction(raw, maxChars = MAX_CHARS) {
       let s = String(raw || '').replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
-      s = s.replace(/^[“"'`]+/, '').replace(/[”"'`]+$/, '').trim();
+      // Strip one matched outer quote pair only; a trailing curly/straight
+      // quote that is part of the sentence must survive.
+      const quotePairs = { '"': '"', "'": "'", '`': '`', '“': '”' };
+      if (s.length >= 2 && quotePairs[s[0]] === s[s.length - 1]) s = s.slice(1, -1).trim();
       // A one-character reply such as 「好」 or 「是」 is a legitimate next
       // message; only empty/whitespace output is rejected here.
       if (!s) return '';
-      if (/^(?:none|n\/a|null|empty|無|无|沒有|没有|無法預測|无法预测)$/i.test(s)) return '';
+      if (/^(?:none|n\/a|null|empty|沒有|没有|無法預測|无法预测)$/i.test(s)) return '';
       if (s.includes(MARKER)) return '';
       if (/^(?:as an ai|i(?:'m| am) (?:sorry|unable)|i cannot|i can't)/i.test(s)) return '';
       const limit = Math.max(1, Math.min(MAX_CHARS, Math.trunc(Number(maxChars)) || MAX_CHARS));
@@ -355,24 +358,40 @@ window.__ModuleLoader__.load({
       );
     }
 
-    /** Return only prose lines outside fenced code, with fences blanked. */
+    /** Return only prose lines outside fenced and inline code, with code lines blanked. */
     function unfencedLines(raw) {
       const lines = [];
       let fenceChar = '';
       let fenceLen = 0;
+      let inlineTicks = 0;
       for (const line of String(raw || '').split(/\r?\n/)) {
-        const marker = line.match(/^[ \t]{0,3}(`{3,}|~{3,})/);
+        if (!fenceChar && /^(?: {4}|\t)/.test(line)) { lines.push(''); continue; }
+        const marker = line.match(/^ {0,3}(`{3,}|~{3,})/);
         if (marker) {
           const char = marker[1][0];
           const len = marker[1].length;
+          const rest = line.slice(marker[0].length);
           if (!fenceChar) {
-            fenceChar = char; fenceLen = len; lines.push(''); continue;
+            // Backticks are forbidden in a backtick fence info string.
+            if (!(char === '`' && rest.includes('`'))) {
+              fenceChar = char; fenceLen = len; lines.push(''); continue;
+            }
           }
-          if (char === fenceChar && len >= fenceLen && /^[ \t]*$/.test(line.slice(marker[0].length))) {
+          if (char === fenceChar && len >= fenceLen && /^[ \t]*$/.test(rest)) {
             fenceChar = ''; fenceLen = 0; lines.push(''); continue;
           }
         }
-        if (!fenceChar) lines.push(line);
+        if (fenceChar) { lines.push(''); continue; }
+        let covered = inlineTicks > 0;
+        for (let i = 0; i < line.length;) {
+          if (line[i] !== '`') { i++; continue; }
+          let run = 1;
+          while (line[i + run] === '`') run++;
+          if (inlineTicks === 0) { inlineTicks = run; covered = true; }
+          else if (run === inlineTicks) inlineTicks = 0;
+          i += run;
+        }
+        if (!covered && inlineTicks === 0) lines.push(line); else lines.push('');
       }
       return lines;
     }
@@ -398,22 +417,47 @@ window.__ModuleLoader__.load({
      * snapshots referentially stable.
      */
     function encodeLatestPrediction(snapshot) {
-      if (!snapshot || !snapshot.nodes || typeof snapshot.nodes.values !== 'function') return '';
+      if (!snapshot || !snapshot.nodes) return '';
       let best = null;
       let values;
-      try { values = snapshot.nodes.values(); } catch { return ''; }
-      for (const node of values || []) {
-        if (!node || node.kind !== 'assistant-step' || !node.data) continue;
-        const data = node.data;
-        let score = Number(node.anchorSeq);
-        if (!Number.isFinite(score)) score = Number(data.turn || 0) * 10000 + Number(data.step || 0);
-        if (!best || score > best.score) best = { node, data, score };
+      try {
+        if (typeof snapshot.nodes.values !== 'function') return '';
+        values = snapshot.nodes.values();
+      } catch { return ''; }
+      let iterable;
+      try {
+        if (!values || typeof values[Symbol.iterator] !== 'function') return '';
+        iterable = values[Symbol.iterator]();
+        for (;;) {
+          const step = iterable.next();
+          if (step.done) break;
+          const node = step.value;
+          if (!node || node.kind !== 'assistant-step' || !node.data) continue;
+          const data = node.data;
+          const numeric = value => { try { const n = Number(value); return Number.isFinite(n) ? n : null; } catch { return null; } };
+          let score;
+          if (node.anchorSeq !== undefined) {
+            score = numeric(node.anchorSeq);
+            if (score === null && typeof node.anchorSeq === 'symbol') continue;
+          } else {
+            score = null;
+          }
+          if (score === null) {
+            const turn = numeric(data.turn);
+            const step = numeric(data.step);
+            if (turn === null || step === null) continue;
+            score = turn * 10000 + step;
+          }
+          if (!best || score > best.score) best = { node, data, score };
+        }
+      } catch {
+        return '';
       }
       if (!best || best.data.status !== 'settled') return '';
       const blocks = Array.isArray(best.data.blocks) ? best.data.blocks
         : (best.data.finalNode && Array.isArray(best.data.finalNode.blocks) ? best.data.finalNode.blocks : []);
       const raw = blocks.filter((b) => b && b.kind === 'text').map((b) => String(b.text || '')).join('\n');
-      if (!raw || (!raw.includes('[dsh-next-turn]') && !raw.includes(MARKER))) return '';
+      if (!raw || (!/\[dsh-next-turn\]/i.test(raw) && !raw.includes(MARKER))) return '';
       const candidate = extractPrediction(raw);
       const text = cleanPrediction(candidate);
       if (!text) return '';
@@ -437,6 +481,7 @@ window.__ModuleLoader__.load({
       const [layout, setLayout] = useState(null);
       const anchorRef = useRef(null);
       const lastKeyRef = useRef(null);
+      const composingUntilRef = useRef(0);
 
       let activeKey = '';
       let prediction = '';
@@ -542,17 +587,14 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         if (!visible || !inputActions) return undefined;
+        const onCompositionStart = () => { composingUntilRef.current = Infinity; };
+        const onCompositionEnd = () => { composingUntilRef.current = Date.now() + 80; };
+        window.addEventListener('compositionstart', onCompositionStart, true);
+        window.addEventListener('compositionend', onCompositionEnd, true);
         const onKeyDown = (event) => {
-          if (event.isComposing || event.keyCode === 229) return;
-          if (event.key === 'Escape') {
-            event.preventDefault();
-            event.stopPropagation();
-            if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
-            setRetiredKey(activeKey);
-            return;
-          }
+          if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.key === 'Process') return;
+          if (Date.now() < composingUntilRef.current) return;
           const acceptEventKey = acceptKey === 'Right' ? 'ArrowRight' : 'Tab';
-          if (event.key !== acceptEventKey || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
           const anchor = anchorRef.current;
           const card = anchor && anchor.closest && anchor.closest('[data-composer-card]');
           if (!card) return;
@@ -560,19 +602,31 @@ window.__ModuleLoader__.load({
           if (!active || !(active === card || card.contains(active))) return;
           const editable = active.closest && active.closest('[contenteditable="true"]');
           if (!editable && active.getAttribute('contenteditable') !== 'true') return;
-          event.preventDefault();
-          event.stopPropagation();
-          if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+          if (editable && editable.hasAttribute('data-composer-composing')) return;
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            setRetiredKey(activeKey);
+            return;
+          }
+          if (event.key !== acceptEventKey || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
           try {
             const span = inputActions.captureInsertion();
             const ok = inputActions.insertText(prediction, span);
-            if (ok) setRetiredKey(activeKey);
+            if (!ok) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setRetiredKey(activeKey);
           } catch (error) {
             console.warn('[dsh-next-turn-ghost] composer insertion failed', error);
           }
         };
         window.addEventListener('keydown', onKeyDown, true);
-        return () => window.removeEventListener('keydown', onKeyDown, true);
+        return () => {
+          window.removeEventListener('compositionstart', onCompositionStart, true);
+          window.removeEventListener('compositionend', onCompositionEnd, true);
+          window.removeEventListener('keydown', onKeyDown, true);
+        };
       }, [visible, prediction, activeKey, acceptKey, inputActions]);
 
       if (!visible) return null;

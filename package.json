@@ -1,6 +1,6 @@
 {
   "name": "dsh-next-turn-ghost",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Same-model next-turn prompt prediction with ghost text and Tab acceptance for DeepSeek Harness.",
   "type": "module",
   "license": "MIT",
@@ -25,7 +25,7 @@
     "dsh": ">=0.3.0-rc.4 <0.4.0"
   },
   "scripts": {
-    "test": "node test.mjs && node --test cleanup-history.test.mjs",
+    "test": "node test.mjs && node runtime-contract.test.mjs && node --test cleanup-history.test.mjs",
     "cleanup-history": "node cleanup-history.mjs"
   },
   "exports": {
@@ -38,6 +38,8 @@
     "client.js",
     "cordis.patch.yml",
     "README.md",
+    "CHANGELOG.md",
+    "SECURITY.md",
     "LICENSE",
     "icon.svg",
     "cleanup-history.mjs"

@@ -1,0 +1,92 @@
+# Changelog
+
+Notable changes to DSH Next-Turn Ghost, from the first local prototype through the current public release. Versions follow Semantic Versioning.
+
+Public releases begin at **v0.2.0**. The `0.1.x` entries were local prototype iterations; they have no tag or GitHub Release in the public repository. Each public version below is a Git tag and GitHub Release at [ryan9611/dsh-next-turn-ghost](https://github.com/ryan9611/dsh-next-turn-ghost/releases), with notes and a prebuilt package tarball such as `dsh-next-turn-ghost-0.6.1.tgz`. The repository's format-1 index pins each version to an immutable Git commit. No npm registry publication is claimed.
+
+## v0.1.0 — local prototype
+
+- Initial same-model prototype: the Host injected an instruction and the conversation model appended its prediction for the operator's next message as an HTML comment, `<!-- DSH_NEXT_TURN: … -->`.
+- DSH rendered the raw HTML comment as visible text.
+- The Client side of the prototype showed the prediction as ghost text in the composer, using fixed overlay offsets and a page-wide `MutationObserver`, `TreeWalker`, and direct React text-node scrubbing to deal with markers.
+
+## v0.1.1 — prototype cleanup
+
+- Replaced the visible HTML comment with a Markdown link-reference definition, `[dsh-next-turn]: # "DSH_NEXT_TURN: …"`. DSH's mdast renderer returns nothing for a definition, so the prediction stays in raw assistant text without appearing as prose or raw HTML.
+- The Client kept reading the legacy HTML comment format and kept a defensive DOM scrubber for histories written by `0.1.0`.
+- Added the offline `cleanup-history.mjs` maintenance tool for removing `0.1.0` comments from finalized assistant text.
+
+## v0.2.0 — first public beta
+
+- Public package `dsh-next-turn-ghost` with a format-1 market index pinned to an installable Git commit.
+- Host section becomes a provider evaluated on each `AssembleContext`: ordinary conversations and user-facing `rewind` branches receive the instruction; sessions with `origin` `subagent` or `side`, and sessions with `delegationDepth > 0`, do not receive it at all.
+- Added prompt-level guidance to omit the prediction for structured JSON/schema and machine-readable output, pure tool calls, subagent or background work, and non-conversational jobs. The instruction never overrides the task, schema, or tool protocol; hard structured-output enforcement remains with the model and adapter.
+- Configurable `enabled` (default `true`) and `maxPredictionChars` (default `140`, clamped to `20–300`). Disabling clears the section text and leaves a retirement notice telling the model not to append old-format predictions.
+- Client: `Esc` dismisses the suggestion for the turn; Traditional Chinese and English accessible labels; a hard safety ceiling of `300`; typing still covers rather than retires a suggestion, and deleting the draft restores it.
+- Declared `engines.dsh` `>=0.3.0-rc.4 <0.4.0` and Node `>=22`; added GitHub Actions CI on Node 22 and 24 for the unit and multi-frame cleanup tests. No network requests or telemetry were added.
+
+## v0.2.1 — parser fix
+
+- Long-running V4.1 Max conversations could treat `DSH_NEXT_TURN:` as a template placeholder and emit only `[dsh-next-turn]: # "下一句"`. The Client now accepts valid reference definitions with or without the optional literal prefix.
+- The parser scans only lines outside fenced code blocks, so documentation examples are not mistaken for predictions.
+- Already-generated predictions in affected conversations become usable after reload without starting a new conversation.
+
+## v0.2.2 — audit fixes
+
+- Accept one-character predictions such as 「好」, 「是」, and 「？」; the earlier `length < 2` check discarded valid short replies.
+- Defensive DOM cleanup narrowed to remove only complete, closed legacy HTML comments outside `<code>` and `<pre>`; ordinary prose or code examples mentioning `DSH_NEXT_TURN:` or `[dsh-next-turn]` are no longer deleted.
+- Reference definitions accept only CommonMark's 0–3 leading spaces. Four-space indented code is not treated as a suggestion.
+- Added regression tests for these cases.
+
+## v0.3.0 — measured layout and no page-wide DOM work
+
+- Removed the `document.body`-wide `MutationObserver`, `TreeWalker` scanning, and direct React text-node rewriting. Normal streaming and typing no longer trigger plugin DOM work across the page.
+- The overlay now measures the actual `[data-composer-placeholder]` line box and derives its `top`, `left`, `width`, and `height` plus keycap position from it. Large font sizes, different line heights, RTL/reflow, and viewport zoom update together.
+- Added geometry tests for desktop layout, 32px large text, a 140px mobile composer, the 170px keycap threshold, and the zero-width/unmeasured fallback.
+
+## v0.3.1 — release engineering
+
+- CI moved to `actions/checkout@v5` and `actions/setup-node@v5` on Node 22 and 24, with cancel-in-progress concurrency per ref, a job timeout, and an icon asset check.
+- Added `assets/icon-180.png`, a 180×180 RGBA PNG with transparent rounded corners rendered from the vector icon, for directories that require a GitHub-hosted raster image.
+- The build copies the SVG, PNG, and CI workflow to the public repository. The published package file whitelist still excludes development assets. Runtime behavior is unchanged from v0.3.0.
+
+## v0.4.0 — dedicated graphical settings page
+
+- Host exports an official schemastery `Config` with `enabled` (boolean, default `true`), `maxPredictionChars` (natural number `20–300`, default `140`), and `showKeyHint` (boolean, default `true`). Fields are `.volatile()` and read at every prompt assembly, so changes apply live without reloading the plugin.
+- Host calls `settings.configure({ auto: false })` so DSH does not also render a duplicate schema-only form.
+- Client injects `configForms` and registers an official `settings.section` (`id: dsh-next-turn-ghost`, label `Next-Turn Ghost`). It is reachable from DSH Settings and from the plugin's entry under Plugins.
+- The settings page provides an enable switch, length presets `80` / `140` / `220`, a `20–300` numeric field, a keycap visibility switch, and **Restore defaults**. Writes go through `ConfigForm.set` / `unset`; loading, read-only, Host-rejected, and transport-failure states show in the page. Traditional Chinese and English strings are included.
+- Turning predictions off also hides existing ghost text in the Client immediately. Hiding the keycap affects only the wide-composer badge; `Tab` and `Esc` continue to work.
+- Coverage for the page used a fake ConfigForms host to test both slot registrations, injected hooks, `set`/`unset`, locale strings, and range clamping. Interactive click-through in a live DSH window was not part of that release's verification.
+
+## v0.4.1 — directory compatibility
+
+- Moved the official `@deepseek-ai/schemastery` package from `dependencies` to `peerDependencies` (`^3.18.3`), as expected for `@deepseek-ai/*` framework packages in plugin directory submissions. This avoids installing a duplicate framework runtime into a profile; DSH already supplies the package.
+- No runtime behavior change from v0.4.0.
+
+## v0.5.0 — configurable acceptance key
+
+- Host Config adds `acceptKey`: `"Tab"` by default or `"Right"`. Invalid stored values normalize back to `Tab`; the field is still volatile and read live.
+- The Client can accept ghost text with the bare right arrow key `→` instead of `Tab`. Hint text, keycap, and `aria-label` follow the selected key.
+- Modified keys (`Shift`, `Ctrl`, `Alt`, `Meta`) and IME composition remain uncaptured; `Esc` dismissal is unchanged.
+- The settings page adds an **Acceptance key** selector, and **Restore defaults** now also unsets `acceptKey`.
+
+## v0.6.0 — Unicode-safe hard length cap
+
+- `maxPredictionChars` is enforced as a hard Client display cap in addition to its role as a soft target in the model instruction. The overlay re-applies the current Config value on every render: lowering it immediately shortens an existing suggestion, and raising it again can reveal more of the original prediction up to the 300-character safety ceiling.
+- Truncation counts Unicode code points through `Array.from`, so emoji and surrogate pairs are never split into lone surrogates. The ellipsis is included within the configured limit.
+- Settings text now describes the value as both a soft model target and a hard on-screen cap.
+
+## v0.6.1 — current release
+
+- Settings page resilience: when a length preset or numeric length edit is rejected by the Host or fails in transport, the visible input draft rolls back to the last accepted Config value while the error feedback remains on screen.
+- This is the latest GitHub Release and the version pinned by the repository's format-1 index. It includes the same runtime behavior as v0.6.0 apart from the settings-page rollback fix.
+
+## v0.7.0
+ 多代理契約硬化
+
+- 新增大規模 adversarial runtime contract（246 條），覆蓋 fence/info-string、tab 與四空格縮排、跨行 inline code、definition 解析、snapshot iterator/throw/Symbol 與 Unicode 安全。
+- Parser：tab 不冒充 fence indent；四空格縮進行不開啟 inline-code span；backtick info string 禁止 backtick；跨行 inline code 不被當 definition；大小寫 label 均可；只剝一組相配外層引號；「無／无」保留為合法單字元。
+- Snapshot selector：非 iterable／getter throw／iterator throw／Symbol score／malformed turn-step 都安全返回空字串或略過該 node，不再讓壞資料遮蔽較新有效預測。
+- Keyboard：Esc 只在 editable composer 有焦點時攔截；Tab／→ 插入成功才 consume 並停止 propagation；IME compositionstart/end、data-composer-composing、Safari 80ms closing guard、Process key 均不攔截。
+- 公開文件新增 CHANGELOG、SECURITY；送出 PR 的 worker 狀態改存私有 Application Support、永久結果與 lock、disable 防重啟重複、查詢 all-state PR、upstream entry 已存在即停、clone 失敗明確重試。
