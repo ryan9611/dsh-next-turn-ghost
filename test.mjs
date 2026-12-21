@@ -125,6 +125,18 @@ const settled = {
 };
 const snap = (...nodes) => ({ nodes: { values: () => nodes } });
 assert.equal(encodeLatestPrediction(snap(settled)), 'assistant:turn7:step2\u0000幫我把更新 watcher 測過一次');
+// Regression: DSH's nodes store is identity-stable across publications while
+// the top-level snapshot changes. Cache must never pin an early empty read.
+{
+  let liveNodes = [];
+  const stableStore = { nodes: { values: () => liveNodes } };
+  assert.equal(encodeLatestPrediction(stableStore), '');
+  liveNodes = [settled];
+  assert.equal(encodeLatestPrediction({ nodes: stableStore.nodes }), 'assistant:turn7:step2\u0000幫我把更新 watcher 測過一次',
+    'a new top-level snapshot with the same stable nodes object must be re-evaluated');
+  liveNodes = [];
+  assert.equal(encodeLatestPrediction({ nodes: stableStore.nodes }), '', 'a later publication can clear the prediction');
+}
 assert.equal(encodeLatestPrediction(snap()), '');
 assert.equal(encodeLatestPrediction(snap({ ...settled, data: { ...settled.data, status: 'running' } })), '');
 assert.equal(encodeLatestPrediction(snap({ ...settled, key: 'legacy-html', data: { ...settled.data, blocks: [

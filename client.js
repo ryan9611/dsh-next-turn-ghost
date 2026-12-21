@@ -435,11 +435,12 @@ window.__ModuleLoader__.load({
      * snapshots referentially stable.
      */
     function encodeLatestPrediction(snapshot) {
-      const nodes = snapshot && snapshot.nodes;
-      if (!nodes || typeof nodes !== 'object') return '';
-      if (predictionCache.has(nodes)) return predictionCache.get(nodes);
+      if (!snapshot || typeof snapshot !== 'object') return '';
+      // Top-level snapshot is replaced per publication; snapshot.nodes is an
+      // identity-stable live store and must NEVER be used as a cache key.
+      if (predictionCache.has(snapshot)) return predictionCache.get(snapshot);
       const value = encodeLatestPredictionUncached(snapshot);
-      predictionCache.set(nodes, value);
+      predictionCache.set(snapshot, value);
       return value;
     }
 
@@ -499,15 +500,10 @@ window.__ModuleLoader__.load({
       const phase = useInput((s) => s.phase);
       const attachmentIds = useInput((s) => s.attachmentIds);
       const running = useSession((s) => s.running);
-      const ghostSettings = useGhostSettings(value => value);
+      const ghostSettings = typeof useGhostSettings === 'function' ? useGhostSettings(value => value) : null;
       const preferences = ghostSettings && ghostSettings.value ? ghostSettings.value : {};
-      // Only an explicitly in-flight ConfigForms read may withhold an
-      // already-generated suggestion. Some profiles never project a writable
-      // form (status "unavailable"); that must fall back to defaults rather
-      // than silently disabling the whole feature.
-      const settingsReady = !ghostSettings || ghostSettings.status !== 'loading';
-      const enabled = settingsReady && preferences.enabled !== false;
-      const showKeyHint = settingsReady && preferences.showKeyHint !== false;
+      const enabled = preferences.enabled !== false;
+      const showKeyHint = preferences.showKeyHint !== false;
       const acceptKey = normalizeAcceptKey(preferences.acceptKey);
       const [retiredKey, setRetiredKey] = useState(null);
       const [layout, setLayout] = useState(null);
@@ -521,7 +517,7 @@ window.__ModuleLoader__.load({
         const cut = encoded.indexOf('\u0000');
         if (cut > 0) { activeKey = encoded.slice(0, cut); prediction = encoded.slice(cut + 1); }
       }
-      if (prediction) prediction = cleanPrediction(prediction, clampLength(settingsReady ? (preferences.maxPredictionChars ?? 140) : 140));
+      if (prediction) prediction = cleanPrediction(prediction, clampLength(preferences.maxPredictionChars ?? 140));
 
       const visible = ghostVisibility({
         prediction,
@@ -533,7 +529,6 @@ window.__ModuleLoader__.load({
         draft,
         attachmentIds,
       });
-      const painted = visible && layout !== null;
 
       // Measure the actual editor line instead of assuming fixed CSS padding.
       // ResizeObserver/listeners replace a body-wide MutationObserver: no work
@@ -605,7 +600,7 @@ window.__ModuleLoader__.load({
       }, [running, retiredKey]);
 
       const accept = () => {
-        if (!painted || !inputActions) return false;
+        if (!visible || !inputActions) return false;
         try {
           const span = inputActions.captureInsertion();
           const ok = inputActions.insertText(prediction, span);
@@ -618,7 +613,7 @@ window.__ModuleLoader__.load({
       };
 
       useEffect(() => {
-        if (!painted || !inputActions) return undefined;
+        if (!visible || !inputActions) return undefined;
         const onCompositionStart = () => { composingUntilRef.current = Infinity; };
         const onCompositionEnd = () => { composingUntilRef.current = Date.now() + 80; };
         window.addEventListener('compositionstart', onCompositionStart, true);
@@ -659,16 +654,12 @@ window.__ModuleLoader__.load({
           window.removeEventListener('compositionend', onCompositionEnd, true);
           window.removeEventListener('keydown', onKeyDown, true);
         };
-      }, [painted, prediction, activeKey, acceptKey, inputActions]);
+      }, [visible, prediction, activeKey, acceptKey, inputActions]);
 
       if (!visible) return null;
-      if (layout === null) return h('span', {
-        ref: anchorRef, 'data-dsh-next-turn-measure': 'true', 'aria-hidden': 'true',
-        style: { position: 'absolute', width: 0, height: 0, visibility: 'hidden', pointerEvents: 'none' },
-      });
       const locale = uiLocale();
       const labels = composerLabels(locale, acceptKey);
-      const box = layout;
+      const box = layout || FALLBACK_LAYOUT;
       return h(React.Fragment, null,
         h('span', {
           ref: anchorRef,

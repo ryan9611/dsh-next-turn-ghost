@@ -98,3 +98,8 @@ Public releases begin at **v0.2.0**. The `0.1.x` entries were local prototype it
 - ConfigForms 尚未 ready 時不閃現既有灰字／鍵帽／錯誤字數；hook 無條件呼叫，lastKeyRef 不再 render 期間寫入。
 - 灰字改用實際量測 layout 才顯示；未量測只掛隱藏 sentinel，不顯示猜測座標、也不攔鍵盤。
 - aria-live polite 狀態提供完整 suggestion＋目前採納鍵／Esc 指示；移除多餘 data prediction 屬性。鍵帽說明改成依所選鍵的通用文案。
+
+## v0.7.3 快取 key 修正
+
+- DSH ChatSnapshot.nodes 是 identity-stable live store，不能作 WeakMap key；改以每次 publication 更換的頂層 snapshot 為 key。修正首次串流空結果被永久快取導致 settled 後仍不顯示的 regression。
+- 還原 optional ConfigForms 不阻塞顯示、fallback 無量測版位，保留 v0.7.1 其餘 parser/keyboard/a11y/cache 修正。
