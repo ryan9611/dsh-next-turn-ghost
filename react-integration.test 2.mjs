@@ -1,0 +1,214 @@
+// Real React + jsdom integration for the composer overlay and settings page.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { JSDOM } from 'jsdom';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+const dom = new JSDOM('<!doctype html><html lang="zh-TW"><body><div id="app"></div></body></html>');
+globalThis.window = dom.window;
+globalThis.document = dom.window.document;
+Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true });
+
+let record;
+dom.window.__ModuleLoader__ = { load(value) { record = value; } };
+const sandbox = { window: dom.window, document: dom.window.document, navigator: dom.window.navigator, console, setTimeout, clearTimeout };
+vm.runInNewContext(fs.readFileSync(new URL('./client.js', import.meta.url), 'utf8'), sandbox);
+const plugin = record.factory(name => { assert.equal(name, 'react'); return React; });
+const { NextTurnGhost, NextTurnSettings } = plugin.__nextTurnTest;
+
+const settled = {
+  key: 'assistant:turn7:step2', kind: 'assistant-step', anchorSeq: 42,
+  data: { status: 'settled', turn: 7, step: 2, blocks: [
+    { kind: 'reasoning', text: 'private reasoning' },
+    { kind: 'text', text: 'Visible answer.\n\n[dsh-next-turn]: # "DSH_NEXT_TURN: 幫我測下一步"' },
+  ] },
+};
+let liveNodes = [];
+const stableStore = { values: () => liveNodes };
+
+function mountGhost(overrides = {}) {
+  const card = document.createElement('div');
+  card.setAttribute('data-composer-card', '');
+  const anchor = document.createElement('div');
+  const placeholder = document.createElement('div');
+  placeholder.setAttribute('data-composer-placeholder', '');
+  const editable = document.createElement('div');
+  editable.setAttribute('contenteditable', 'true');
+  card.append(anchor, placeholder, editable);
+  document.body.append(card);
+  const root = createRoot(anchor);
+  const calls = [];
+  let inserted = true;
+  const state = {
+    chat: { nodes: stableStore },
+    input: { draft: '', phase: 'plain', attachmentIds: [] },
+    session: { running: false },
+    settings: { status: 'loading', value: undefined, writable: false },
+    ...overrides,
+  };
+  const actions = {
+    captureInsertion: () => ({ start: 0, end: 0, draftRev: 1 }),
+    insertText: (text, span) => { calls.push({ text, span }); return inserted; },
+  };
+  const props = () => ({
+    useChat: selector => selector(state.chat),
+    useInput: selector => selector(state.input),
+    useSession: selector => selector(state.session),
+    useGhostSettings: selector => selector(state.settings),
+    inputActions: actions,
+  });
+  const update = async patch => {
+    Object.assign(state, patch);
+    await act(async () => { root.render(React.createElement(NextTurnGhost, props())); });
+  };
+  return {
+    root, card, editable, calls, update,
+    setInsertResult(value) { inserted = value; },
+    ghost: () => anchor.querySelector('[data-dsh-next-turn-ghost]'),
+    cleanup: async () => { await act(async () => root.unmount()); card.remove(); },
+  };
+}
+
+// 1. Stable nodes object changes contents across top-level snapshots.
+{
+  const t = mountGhost();
+  await act(async () => { t.root.render(React.createElement(NextTurnGhost, {
+    useChat: s => s({ nodes: stableStore }), useInput: s => s({ draft: '', phase: 'plain', attachmentIds: [] }),
+    useSession: s => s({ running: false }), useGhostSettings: s => s({ status: 'loading' }),
+    inputActions: { captureInsertion() {}, insertText() { return true; } },
+  })); });
+  assert.equal(t.ghost(), null);
+  liveNodes = [settled];
+  await t.update({ chat: { nodes: stableStore } });
+  assert.equal(t.ghost().textContent, '幫我測下一步');
+  assert.match(t.card.querySelector('[data-dsh-next-turn-live]').textContent, /按 Tab 採納/);
+  // Typing covers; deleting restores without reload.
+  await t.update({ input: { draft: '半句', phase: 'plain', attachmentIds: [] } });
+  assert.equal(t.ghost(), null);
+  await t.update({ input: { draft: '', phase: 'plain', attachmentIds: [] } });
+  assert.equal(t.ghost().textContent, '幫我測下一步');
+  // Failed insertion must not consume the key or retire the suggestion.
+  t.setInsertResult(false);
+  Object.defineProperty(document, 'activeElement', { value: t.editable, configurable: true });
+  await act(async () => {
+    t.editable.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+  });
+  assert.equal(t.calls.length, 1);
+  assert.ok(t.ghost());
+  t.setInsertResult(true);
+  let tabEvent;
+  await act(async () => {
+    tabEvent = new dom.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    t.editable.dispatchEvent(tabEvent);
+  });
+  assert.ok(tabEvent.defaultPrevented);
+  assert.equal(t.calls.at(-1).text, '幫我測下一步');
+  assert.equal(t.ghost(), null);
+  await t.cleanup();
+}
+
+// 2. Configured Right Arrow accepts; Escape outside composer is never stolen.
+{
+  const t = mountGhost({ settings: { status: 'ready', value: { enabled: true, acceptKey: 'Right', showKeyHint: true }, writable: true } });
+  liveNodes = [settled];
+  await t.update({});
+  assert.equal(t.ghost().textContent, '幫我測下一步');
+  assert.match(t.card.querySelector('[data-dsh-next-turn-badge]').textContent, /→/);
+  Object.defineProperty(document, 'activeElement', { value: document.body, configurable: true });
+  const outside = new dom.window.KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+  window.dispatchEvent(outside);
+  assert.equal(outside.defaultPrevented, false);
+  assert.ok(t.ghost());
+  Object.defineProperty(document, 'activeElement', { value: t.editable, configurable: true });
+  await act(async () => {
+    t.editable.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+  });
+  assert.equal(t.calls.length, 1);
+  assert.equal(t.ghost(), null);
+  await t.cleanup();
+}
+
+// 3. Ranked predictions cycle with Up/Down and only the selected one is accepted.
+{
+  const ranked = {
+    ...settled,
+    data: { ...settled.data, blocks: [{ kind: 'text', text: 'Answer.\n\n[dsh-next-turn]: # "DSH_NEXT_TURN: 先跑測試 ⟂ 先補文件 ⟂ 先發版"' }] },
+  };
+  liveNodes = [ranked];
+  const t = mountGhost({ settings: { status: 'ready', value: { enabled: true, acceptKey: 'Tab', showKeyHint: true }, writable: true } });
+  await t.update({});
+  assert.equal(t.ghost().textContent, '先跑測試');
+  assert.match(t.card.querySelector('[data-dsh-next-turn-badge]').textContent, /^1\/3 Tab ↹$/);
+  Object.defineProperty(document, 'activeElement', { value: t.editable, configurable: true });
+  const press = async key => act(async () => {
+    t.editable.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  });
+  await press('ArrowDown');
+  assert.equal(t.ghost().textContent, '先補文件');
+  assert.match(t.ghost().parentElement.querySelector('[data-dsh-next-turn-live]').textContent, /第 2／3 個/);
+  await press('ArrowDown'); assert.equal(t.ghost().textContent, '先發版');
+  await press('ArrowDown'); assert.equal(t.ghost().textContent, '先跑測試');
+  await press('ArrowUp'); assert.equal(t.ghost().textContent, '先發版');
+  await press('Tab');
+  assert.equal(t.calls.at(-1).text, '先發版');
+  assert.equal(t.ghost(), null);
+  await t.cleanup();
+}
+
+// 4. Actionable-only filters mixed/echo/filler candidates and hides when none remain.
+{
+  const mixed = {
+    ...settled,
+    data: { ...settled.data, blocks: [{ kind: 'text', text: 'Answer.\n\n[dsh-next-turn]: # "DSH_NEXT_TURN: 所以多候選其實不會多太多錢？ ⟂ 好的，謝謝！ ⟂ 先跑整合測試"' }] },
+  };
+  liveNodes = [mixed];
+  const t = mountGhost({ settings: { status: 'ready', value: { enabled: true, actionableOnly: false }, writable: true } });
+  await t.update({});
+  assert.equal(t.ghost().textContent, '所以多候選其實不會多太多錢？');
+  assert.match(t.card.querySelector('[data-dsh-next-turn-badge]').textContent, /^1\/3 Tab ↹$/);
+  await t.update({ settings: { status: 'ready', value: { enabled: true, actionableOnly: true }, writable: true } });
+  assert.equal(t.ghost().textContent, '先跑整合測試');
+  assert.doesNotMatch(t.card.querySelector('[data-dsh-next-turn-badge]').textContent, /\/3/);
+  const allFiller = {
+    ...settled,
+    data: { ...settled.data, blocks: [{ kind: 'text', text: 'Answer.\n\n[dsh-next-turn]: # "DSH_NEXT_TURN: 好的，謝謝！ ⟂ 所以這樣就可以了嗎？ ⟂ OK"' }] },
+  };
+  liveNodes = [allFiller];
+  await t.update({ chat: { nodes: stableStore } });
+  assert.equal(t.ghost(), null, 'actionable-only must hide the green ghost when no candidate survives');
+  await t.update({ settings: { status: 'ready', value: { enabled: true, actionableOnly: false }, writable: true } });
+  assert.ok(t.ghost(), 'turning actionable-only off restores candidates immediately');
+  await t.cleanup();
+}
+
+// 5. Settings page mounts with real hooks and writes defaults/controls.
+{
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  let setCalls = 0; let resetCalls = 0; const writes = [];
+  const snapshot = { status: 'ready', writable: true, value: { enabled: true, maxPredictionChars: 140, showKeyHint: true, acceptKey: 'Tab' } };
+  await act(async () => { root.render(React.createElement(NextTurnSettings, {
+    useGhostSettings: selector => selector(snapshot),
+    setGhostField: async (...args) => { setCalls++; writes.push(args); return true; },
+    resetGhostSettings: async () => { resetCalls++; return true; },
+  })); });
+  assert.ok(host.querySelector('[data-dsh-next-turn-settings]'));
+  assert.equal(host.querySelectorAll('[role="switch"]').length, 3);
+  assert.equal(host.querySelector('input[type="number"]').value, '140');
+  assert.equal(host.querySelector('select').value, 'Tab');
+  const firstSwitch = host.querySelector('[role="switch"]');
+  await act(async () => { firstSwitch.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); await Promise.resolve(); });
+  assert.equal(setCalls, 1);
+  const actionableSwitch = host.querySelectorAll('[role="switch"]')[2];
+  assert.equal(actionableSwitch.getAttribute('aria-checked'), 'false');
+  await act(async () => { actionableSwitch.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); await Promise.resolve(); });
+  assert.deepEqual(writes.at(-1), ['actionableOnly', true], 'actionable-only switch writes the intended Config field');
+  const reset = host.querySelector('[data-dsh-next-turn-setting="reset"]');
+  await act(async () => { reset.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); await Promise.resolve(); });
+  assert.equal(resetCalls, 1);
+  await act(async () => root.unmount()); host.remove();
+}
+console.log('react integration: overlay lifecycle, stable snapshot cache, Tab/Right/Esc, settings mount passed');

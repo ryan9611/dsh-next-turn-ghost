@@ -1,0 +1,66 @@
+{
+  "name": "dsh-next-turn-ghost",
+  "version": "0.9.0",
+  "description": "Same-model next-turn prompt prediction with ghost text and Tab acceptance for DeepSeek Harness.",
+  "type": "module",
+  "license": "MIT",
+  "author": "ryan9611",
+  "homepage": "https://github.com/ryan9611/dsh-next-turn-ghost#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ryan9611/dsh-next-turn-ghost"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "next-turn",
+    "ghost-text",
+    "composer"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/schemastery": "^3.18.3"
+  },
+  "devDependencies": {
+    "jsdom": "^27.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "engines": {
+    "node": ">=22",
+    "dsh": ">=0.3.0-rc.4 <0.4.0"
+  },
+  "scripts": {
+    "test": "node test.mjs && node runtime-contract.test.mjs && node react-integration.test.mjs && node --test cleanup-history.test.mjs",
+    "cleanup-history": "node cleanup-history.mjs"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    "LICENSE",
+    "icon.svg",
+    "cleanup-history.mjs"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  }
+}

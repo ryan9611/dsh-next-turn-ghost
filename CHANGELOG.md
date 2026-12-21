@@ -141,3 +141,8 @@ Public releases begin at **v0.2.0**. The `0.1.x` entries were local prototype it
 - 修正 composingUntilRef 在打字使 ghost 隱藏、effect cleanup 移除 compositionend listener 後仍殘留 Infinity，導致清空草稿後灰字重現但 Tab 被忽略並移到＋按鈕。
 - composition guard 只在可見 lifetime 生效，effect setup/cleanup 均重置；IME 進行中仍由 isComposing/keyCode229/data-composer-composing 及短暫 post-end window 保護。
 - React/jsdom 新增完整回歸：compositionstart → draft 非空隱藏 → compositionend（listener 已卸載）→ draft 清空 → Tab 必須插入並移除 ghost。
+
+
+## v0.9.2 多語言公開 README
+- 更新公開 README 至現行功能：排序多候選、Up/Down、Tab/Right、actionableOnly、穩定快取、IME guard、測試與 0.9.x 限制；清除仍寫 v0.6.1 的舊文案。
+- 新增語言切換：English、繁體中文、简体中文、日本語、한국어、Español；全部附於 npm/GitHub Release 檔案白名單，不影響 runtime。
