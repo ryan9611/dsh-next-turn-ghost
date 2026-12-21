@@ -81,6 +81,7 @@ window.__ModuleLoader__.load({
     const FEATURE_KEYS = ['concise', 'action', 'question', 'technical'];
     const emptyPersonalization = () => ({
       version: 1, samples: 0, selections: 0, authored: 0, dismissed: 0, updatedAt: 0,
+      onboarded: false, onboardingSignals: 0, historicalSamples: 0, historicalWeight: 0,
       weights: { concise: 0, action: 0, question: 0, technical: 0 },
     });
     const personalizationListeners = new Set();
@@ -107,6 +108,10 @@ window.__ModuleLoader__.load({
         base[key] = Number.isFinite(n) ? Math.max(0, Math.min(1e9, Math.trunc(n))) : 0;
       }
       base.updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : 0;
+      base.onboarded = raw.onboarded === true;
+      for (const key of ['onboardingSignals', 'historicalSamples', 'historicalWeight']) {
+        const n = Number(raw[key]); base[key] = Number.isFinite(n) ? Math.max(0, Math.min(1e9, n)) : 0;
+      }
       for (const key of FEATURE_KEYS) {
         const n = Number(raw.weights && raw.weights[key]);
         base.weights[key] = Number.isFinite(n) ? Math.max(-2, Math.min(2, n)) : 0;
@@ -213,6 +218,54 @@ window.__ModuleLoader__.load({
       writePersonalization(p);
     }
 
+    function applyOnboardingPreferences(sourceProfile, answers) {
+      const next = normalizePersonalization(sourceProfile);
+      const a = answers || {};
+      for (const key of FEATURE_KEYS) next.weights[key] *= 0.9;
+      const add = (key, amount) => { next.weights[key] = Math.max(-2, Math.min(2, next.weights[key] + amount)); };
+      if (a.length === 'short') add('concise', 1); else if (a.length === 'long') add('concise', -1);
+      if (a.stance === 'action') { add('action', 1); add('question', -0.25); }
+      else if (a.stance === 'discussion') { add('action', -0.5); add('question', 0.8); }
+      if (a.technical === 'keep') add('technical', 0.8); else if (a.technical === 'plain') add('technical', -0.8);
+      next.onboarded = true;
+      next.onboardingSignals = 3;
+      next.samples = Math.max(next.samples, 3);
+      next.updatedAt = Date.now();
+      return next;
+    }
+
+    function applyHistoricalBootstrap(sourceProfile, payload) {
+      const next = normalizePersonalization(sourceProfile);
+      if (!payload || payload.version !== 1 || !payload.mean) return next;
+      const count = Math.max(0, Math.min(1e9, Math.trunc(Number(payload.messageCount) || 0)));
+      if (!count) return next;
+      const effective = Math.max(1, Math.min(8, Math.round(Math.sqrt(count))));
+      const neutral = { concise: 0, action: 0.5, question: 0.5, technical: 0.25 };
+      for (const key of FEATURE_KEYS) {
+        const mean = Number(payload.mean[key]);
+        if (!Number.isFinite(mean)) continue;
+        const clamped = key === 'concise' ? Math.max(-1, Math.min(1, mean)) : Math.max(0, Math.min(1, mean));
+        // Historical values are a bounded prior, not N full-strength updates.
+        const target = (clamped - neutral[key]) * 1.25;
+        next.weights[key] = Math.max(-2, Math.min(2, next.weights[key] * 0.9 + target * (effective / 8)));
+      }
+      next.samples += effective;
+      next.authored += effective;
+      next.historicalSamples += count;
+      next.historicalWeight = Math.min(1, next.historicalWeight + effective / 8);
+      next.updatedAt = Date.now();
+      return next;
+    }
+
+    function importHistoricalBootstrap(text) {
+      let payload;
+      try { payload = JSON.parse(String(text || '')); } catch { return false; }
+      if (!payload || payload.version !== 1 || payload.kind !== 'dsh-next-turn-style-bootstrap' || !payload.mean || !Number(payload.messageCount)) return false;
+      if (Object.keys(payload).some(k => !['version','kind','messageCount','mean','createdAt'].includes(k))) return false;
+      writePersonalization(applyHistoricalBootstrap(readPersonalization(), payload));
+      return true;
+    }
+
     function candidatesTooSimilar(a, b) {
       const norm = s => s.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}\p{Z}\s]/gu, '') || s.trim();
       const na = norm(a);
@@ -291,6 +344,7 @@ window.__ModuleLoader__.load({
         actionableTitle: 'Only show actionable candidates', actionableDesc: 'Experimental lexical filter: hide acknowledgements, echo questions and observations without an executable next action. If none remain, no ghost is shown. May hide valid discussion prompts.',
         personalizationTitle: 'Learn locally from my choices', personalizationDesc: 'Personalizes candidate ranking on this device using aggregate numeric features only. Selecting a lower-ranked candidate or sending any message you typed yourself supplies learning signals, even when no ghost was shown; raw text is never stored by personalization.',
         learnedLabel: 'What has been learned', clearLearned: 'Clear learned data', clearLearnedDesc: 'Delete local preference weights and counters. Settings are unchanged.',
+        onboardingTitle: 'Quick style setup', onboardingDesc: 'Choose a few style preferences for an immediate low-weight starting prior; real use will adjust it.', onboardingApply: 'Apply style setup', onboardLength: 'Response style', onboardShort: 'Short and concise', onboardLong: 'Fuller detail', onboardStance: 'Next-step style', onboardAction: 'Direct actionable commands', onboardDiscussion: 'Questions and discussion', onboardTechnical: 'Technical wording', onboardKeep: 'Keep technical terms', onboardPlain: 'Plain language', importTitle: 'Import aggregate history bootstrap', importDesc: 'Import a JSON file containing only message counts and averaged numeric features (no message text).', importFile: 'Choose bootstrap JSON',
         acceptTitle: 'Acceptance key', acceptDesc: 'Key that turns the ghost suggestion into editable draft text without sending.', acceptTab: 'Tab (recommended)', acceptRight: '→ Right arrow',
         reset: 'Restore defaults', resetDesc: 'Clear all overrides for this plugin and inherit its defaults.',
         loading: 'Loading settings…', unavailable: 'This profile does not expose the plugin settings form.', readonly: 'Settings are read-only in this window.',
@@ -305,6 +359,7 @@ window.__ModuleLoader__.load({
         actionableTitle: '只顯示可行動候選', actionableDesc: '實驗性字面過濾：隱藏確認詞、回音反問與沒有可執行下一步的觀察句；全部被過濾時不顯示灰字。可能藏掉有價值的討論提問。',
         personalizationTitle: '在本機從我的選擇學習', personalizationDesc: '只以彙總的數值特徵在本機調整候選排序。主動選較後候選、或親手輸入並送出任何訊息（即使當下沒有灰字）都會提供訊號；個人化不保存原始句子。',
         learnedLabel: '目前學到的偏好', clearLearned: '清除學習資料', clearLearnedDesc: '刪除本機偏好權重與計數，不改動外掛設定。',
+        onboardingTitle: '快速風格設定', onboardingDesc: '選幾個明確偏好，立即形成低權重起始先驗；實際使用後仍會持續調整。', onboardingApply: '套用風格設定', onboardLength: '回覆風格', onboardShort: '精簡短句', onboardLong: '較完整詳細', onboardStance: '下一步語氣', onboardAction: '直接可執行的指令', onboardDiscussion: '提問與討論', onboardTechnical: '技術用語', onboardKeep: '保留技術詞彙', onboardPlain: '盡量白話', importTitle: '匯入聚合歷史 bootstrap', importDesc: '匯入只含訊息計數與平均數值特徵的 JSON（不含任何訊息原文）。', importFile: '選擇 bootstrap JSON',
         acceptTitle: '採納按鍵', acceptDesc: '把灰字建議插入成可編輯草稿、不直接送出的按鍵。', acceptTab: 'Tab（推薦）', acceptRight: '→ 右方向鍵',
         reset: '恢復預設值', resetDesc: '清除這個外掛在本 profile 的全部覆寫值。',
         loading: '正在讀取設定…', unavailable: '目前 profile 沒有提供此外掛的設定表單。', readonly: '這個視窗的設定為唯讀。',
@@ -437,6 +492,7 @@ window.__ModuleLoader__.load({
       const inFlight = useRef(false);
       const currentLengthRef = useRef(currentLength);
       const [learnedProfile, setLearnedProfile] = useState(() => readPersonalization());
+      const [onboarding, setOnboarding] = useState({ length: 'short', stance: 'action', technical: 'keep' });
       useEffect(() => subscribePersonalization(setLearnedProfile), []);
 
       useEffect(() => { setLengthDraft(String(currentLength)); }, [currentLength]);
@@ -588,9 +644,28 @@ window.__ModuleLoader__.load({
             h('div', { style: SETTINGS_STYLE.label }, labels.personalizationTitle),
             h('div', { style: SETTINGS_STYLE.desc }, labels.personalizationDesc),
             h('div', { style: SETTINGS_STYLE.desc, 'data-dsh-next-turn-learned': 'summary' },
-              `${labels.learnedLabel}: ${describePersonalization(learnedProfile, uiLocale())} · ${learnedProfile.samples} signals (${learnedProfile.selections} selection, ${learnedProfile.authored} typed, ${learnedProfile.dismissed} dismissed)`)
+              `${labels.learnedLabel}: ${describePersonalization(learnedProfile, uiLocale())} · ${learnedProfile.samples} signals (${learnedProfile.selections} selection, ${learnedProfile.authored} typed, ${learnedProfile.dismissed} dismissed, ${learnedProfile.historicalSamples} historical)`)
           ),
           toggle('personalization', personalization)
+        ),
+        h('div', { style: SETTINGS_STYLE.card, 'data-dsh-next-turn-onboarding': 'true' },
+          h('div', { style: SETTINGS_STYLE.copy },
+            h('div', { style: SETTINGS_STYLE.label }, labels.onboardingTitle),
+            h('div', { style: SETTINGS_STYLE.desc }, labels.onboardingDesc),
+            h('div', { style: SETTINGS_STYLE.lengthRow },
+              [['length', [['short', labels.onboardShort], ['long', labels.onboardLong]]], ['stance', [['action', labels.onboardAction], ['discussion', labels.onboardDiscussion]]], ['technical', [['keep', labels.onboardKeep], ['plain', labels.onboardPlain]]]].map(([field, choices]) =>
+                h('select', { key: field, value: onboarding[field], 'aria-label': labels[field === 'length' ? 'onboardLength' : field === 'stance' ? 'onboardStance' : 'onboardTechnical'], onChange: event => setOnboarding({ ...onboarding, [field]: event.target.value }), style: SETTINGS_STYLE.input },
+                  choices.map(([value, text]) => h('option', { key: value, value }, text))))
+            )
+          ),
+          h('button', { type: 'button', disabled: !personalization, 'data-dsh-next-turn-setting': 'applyOnboarding', style: SETTINGS_STYLE.reset(!personalization), onClick: () => setLearnedProfile(writePersonalization(applyOnboardingPreferences(learnedProfile, onboarding))) }, labels.onboardingApply)
+        ),
+        h('div', { style: SETTINGS_STYLE.card },
+          h('div', { style: SETTINGS_STYLE.copy },
+            h('div', { style: SETTINGS_STYLE.label }, labels.importTitle),
+            h('div', { style: SETTINGS_STYLE.desc }, labels.importDesc)
+          ),
+          h('input', { type: 'file', accept: '.json,application/json', disabled: !personalization, 'aria-label': labels.importFile, 'data-dsh-next-turn-setting': 'importBootstrap', onChange: event => { const file = event.target.files && event.target.files[0]; if (file) void file.text().then(text => { if (importHistoricalBootstrap(text)) setLearnedProfile(readPersonalization()); }); } })
         ),
         h('div', { style: SETTINGS_STYLE.footer },
           h('div', { style: SETTINGS_STYLE.desc }, busy ? labels.saving : labels.clearLearnedDesc),
@@ -1014,7 +1089,7 @@ window.__ModuleLoader__.load({
         }, NextTurnSettings))));
       },
       // Pure helpers exposed for offline tests; not used by the slot runtime.
-      __nextTurnTest: { encodeLatestPrediction, cleanPrediction, cleanCandidates, isLowInformationCandidate, isActionableCandidate, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, ghostAnnouncement, extractPrediction, layoutFromRects, NextTurnGhost, NextTurnSettings, PERSONALIZATION_KEY, candidateFeatures, updatePreferenceProfile, normalizePersonalization, rerankPredictions, describePersonalization, readPersonalization, clearPersonalization },
+      __nextTurnTest: { encodeLatestPrediction, cleanPrediction, cleanCandidates, isLowInformationCandidate, isActionableCandidate, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, ghostAnnouncement, extractPrediction, layoutFromRects, NextTurnGhost, NextTurnSettings, PERSONALIZATION_KEY, candidateFeatures, updatePreferenceProfile, normalizePersonalization, rerankPredictions, describePersonalization, readPersonalization, clearPersonalization, applyOnboardingPreferences, applyHistoricalBootstrap, importHistoricalBootstrap },
     };
   },
 });

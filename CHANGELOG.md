@@ -168,3 +168,6 @@ Public releases begin at **v0.2.0**. The `0.1.x` entries were local prototype it
 - 有候選時用使用者實際特徵與候選 pairwise；無候選時與固定 neutral midpoint (concise0/action.5/question.5/technical.25) 比較，rate 0.18、decay0.995、±2 bound。累計3有效訊號才可重排。
 - 原封不動送出已接受 prediction 仍排除；使用者改寫後送出　視為 authored（代表修正後真正風格）。
 - React/jsdom 新增：完全無 prediction/ghost 時輸入「為什麼？」並送出 → samples/authored=1、weights朝向 concise/question、localStorage不含原文；純函式驗證4次 authored-only 可把「為什麼？」排在長命令前。
+
+## v0.12.0-preview.1
+- Adds quick style onboarding (short/long, action/discussion, technical/plain) with bounded 3-signal prior and numeric historical bootstrap import with sqrt/max-8 bounded prior. Aggregate JSON importer is opt-in; official sessionQuery automatic scanner is NOT yet wired. Preview only; submission remains on stable v0.11.0.

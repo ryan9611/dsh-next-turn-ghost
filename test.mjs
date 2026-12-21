@@ -71,7 +71,7 @@ const plugin = moduleRecord.factory((name) => {
   assert.equal(name, 'react');
   return fakeReact;
 });
-const { encodeLatestPrediction, cleanPrediction, cleanCandidates, isActionableCandidate, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, ghostAnnouncement, extractPrediction, layoutFromRects, candidateFeatures, updatePreferenceProfile, normalizePersonalization, rerankPredictions, describePersonalization, readPersonalization, clearPersonalization, PERSONALIZATION_KEY } = plugin.__nextTurnTest;
+const { encodeLatestPrediction, cleanPrediction, cleanCandidates, isActionableCandidate, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, ghostAnnouncement, extractPrediction, layoutFromRects, candidateFeatures, updatePreferenceProfile, normalizePersonalization, rerankPredictions, describePersonalization, readPersonalization, clearPersonalization, PERSONALIZATION_KEY, applyOnboardingPreferences, applyHistoricalBootstrap } = plugin.__nextTurnTest;
 
 const registrations = [];
 const formEffects = [];
@@ -164,6 +164,10 @@ assert.doesNotMatch(host.NEXT_TURN_INSTRUCTION, /ACTIONABLE-ONLY SETTING IS ON/)
   assert.ok(authoredOnly.weights.concise > 0.5 && authoredOnly.weights.question > 0);
   assert.deepEqual(Array.from(rerankPredictions(['請先幫我跑完整的整合測試並回報結果。', '為什麼？'], authoredOnly)), ['為什麼？', '請先幫我跑完整的整合測試並回報結果。']);
   assert.match(describePersonalization(authoredOnly, 'zh-TW'), /偏好精簡/);
+  let onboarded = applyOnboardingPreferences(normalizePersonalization(null), { length: 'short', stance: 'discussion', technical: 'keep' });
+  assert.equal(onboarded.onboarded, true); assert.equal(onboarded.samples, 3); assert.ok(onboarded.weights.question > 0 && onboarded.weights.action < 0);
+  let boot = applyHistoricalBootstrap(onboarded, { version: 1, kind: 'dsh-next-turn-style-bootstrap', messageCount: 10000, mean: { concise: -1, action: 1, question: 0, technical: 1 } });
+  assert.equal(boot.historicalSamples, 10000); assert.ok(boot.historicalWeight <= 1); assert.ok(boot.samples < 32, 'large histories stay a bounded prior');
 }
 {
   const ranked = { ...settled, data: { ...settled.data, blocks: [{ kind: 'text', text: 'Answer.\n\n[dsh-next-turn]: # "DSH_NEXT_TURN: 先跑測試 ⟂ 先補文件 ⟂ 先發版"' }] } };
