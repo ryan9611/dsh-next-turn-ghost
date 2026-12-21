@@ -55,7 +55,14 @@ window.__ModuleLoader__.load({
         out.push(text);
         if (out.length === 5) break;
       }
-      return out;
+      // Keep host ranking for substantive candidates, but demote pure
+      // acknowledgement fillers so a helpful action can never sit behind 好／謝謝.
+      return [...out.filter(text => !isLowInformationCandidate(text)), ...out.filter(text => isLowInformationCandidate(text))];
+    }
+
+    function isLowInformationCandidate(text) {
+      const s = String(text || '').normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}\p{Z}\s]/gu, '');
+      return /^(?:(?:好的?|好啊|好吧|嗯哼?|是的?|對的?|可以|行|收到?|謝謝|感谢|感謝|多謝|多谢|沒問題|没问题|了解|知道了|明白了|okay|ok|thanks|thankyou))+$/u.test(s);
     }
 
     function candidatesTooSimilar(a, b) {
