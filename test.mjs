@@ -33,11 +33,29 @@ assert.match(section.text({ session: { header: { origin: 'rewind' } } }), /Next-
 let tuned = null;
 host.apply({ systemPrompt: { section(s) { tuned = s; } } }, { enabled: true, maxPredictionChars: 999 });
 assert.match(tuned.text(ordinaryContext), /never over 300 characters/, 'length setting is bounded');
-assert.deepEqual(host.normalizeConfig({ enabled: false, maxPredictionChars: 12 }), { enabled: false, maxPredictionChars: 20 });
-assert.deepEqual(host.normalizeConfig({ maxPredictionChars: 'wat' }), { enabled: true, maxPredictionChars: 140 });
+assert.deepEqual(host.normalizeConfig({ enabled: false, maxPredictionChars: 12 }), { enabled: false, maxPredictionChars: 20, showKeyHint: true });
+assert.deepEqual(host.normalizeConfig({ maxPredictionChars: 'wat', showKeyHint: false }), { enabled: true, maxPredictionChars: 140, showKeyHint: false });
 let off = null;
 host.apply({ systemPrompt: { section(s) { off = s; } } }, { enabled: false });
 assert.equal(off.text(ordinaryContext), '', 'disabled removes the instruction from new assemblies');
+// Config-derived volatile references are read at every assembly, so the
+// Settings page can hot-update behavior without reloading the plugin.
+let liveEnabled = true;
+let liveLength = 180;
+const volatile = getter => ({ get: getter });
+let liveSection = null;
+host.apply({ systemPrompt: { section(s) { liveSection = s; } } }, {
+  enabled: volatile(() => liveEnabled), maxPredictionChars: volatile(() => liveLength), showKeyHint: volatile(() => true),
+});
+assert.match(liveSection.text(ordinaryContext), /never over 180 characters/);
+liveEnabled = false;
+assert.equal(liveSection.text(ordinaryContext), '', 'settings toggle takes effect on the next model assembly');
+const parsedConfig = host.Config({ maxPredictionChars: 222, showKeyHint: false });
+assert.equal(parsedConfig.enabled.get(), true);
+assert.equal(parsedConfig.maxPredictionChars.get(), 222);
+assert.equal(parsedConfig.showKeyHint.get(), false);
+assert.throws(() => host.Config({ maxPredictionChars: 2 }), /expected number >= 20/, 'schema rejects below the supported range');
+assert.throws(() => host.Config({ maxPredictionChars: 999 }), /expected number <= 300/, 'schema rejects above the supported range');
 
 let moduleRecord = null;
 const sandbox = {
@@ -51,21 +69,44 @@ const plugin = moduleRecord.factory((name) => {
   assert.equal(name, 'react');
   return fakeReact;
 });
-const { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, extractPrediction, layoutFromRects } = plugin.__nextTurnTest;
+const { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, settingsLabels, clampLength, extractPrediction, layoutFromRects } = plugin.__nextTurnTest;
 
-let slotName = '';
-let slotOptions = null;
-let slotComponent = null;
+const registrations = [];
+const formEffects = [];
+const fakeForm = {
+  getSnapshot: () => ({ status: 'ready', value: { enabled: true, maxPredictionChars: 140, showKeyHint: true }, writable: true, revision: 1 }),
+  subscribe: () => () => {},
+  set: async (field, value) => { formEffects.push(['set', field, value]); return true; },
+  unset: async (field) => { formEffects.push(['unset', field]); return true; },
+};
 plugin.apply({
   slots: {
-    inject(name, callback) { slotName = name; return callback(); },
-    register(options, component) { slotOptions = options; slotComponent = component; },
+    inject(name, callback) { return callback(); },
+    register(options, component) { registrations.push({ options, component }); },
   },
+  configForms: {
+    get(namespace) { assert.equal(namespace, 'dsh-next-turn-ghost'); return fakeForm; },
+    whileServed(namespaces, callback) { assert.deepEqual([...namespaces], ['dsh-next-turn-ghost']); return callback(new Set(namespaces)); },
+  },
+  effect(fn) { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {}; },
 });
-assert.equal(slotName, 'conversation.input.overlay');
-assert.equal(slotOptions.id, 'next-turn-ghost');
-assert.equal(slotOptions.order, 80);
-assert.equal(typeof slotComponent, 'function');
+const overlayRegistration = registrations.find(entry => entry.options.name === 'conversation.input.overlay');
+assert.equal(overlayRegistration.options.id, 'next-turn-ghost');
+assert.equal(overlayRegistration.options.order, 80);
+assert.equal(typeof overlayRegistration.component, 'function');
+assert.equal(overlayRegistration.options.inject().hooks.ghostSettings, fakeForm);
+const settingsRegistration = registrations.find(entry => entry.options.name === 'settings.section');
+assert.equal(settingsRegistration.options.id, 'dsh-next-turn-ghost');
+assert.equal(settingsRegistration.options.label(), 'Next-Turn Ghost');
+assert.equal(typeof settingsRegistration.component, 'function');
+const settingsInjected = settingsRegistration.options.inject();
+assert.equal(settingsInjected.hooks.ghostSettings, fakeForm);
+assert.equal(await settingsInjected.setGhostField('enabled', false), true);
+assert.equal(await settingsInjected.resetGhostSettings(), true);
+assert.deepEqual(formEffects, [
+  ['set', 'enabled', false],
+  ['unset', 'enabled'], ['unset', 'maxPredictionChars'], ['unset', 'showKeyHint'],
+]);
 
 const settled = {
   key: 'assistant:turn7:step2',
@@ -151,11 +192,18 @@ assert.equal(ghostVisibility({ ...shown, running: undefined }), false);
 assert.equal(ghostVisibility({ ...shown, phase: 'claimed' }), false);
 assert.equal(ghostVisibility({ ...shown, attachmentIds: ['a'] }), false);
 assert.equal(ghostVisibility({ ...shown, prediction: '' }), false);
+assert.equal(ghostVisibility({ ...shown, enabled: false }), false, 'settings switch immediately hides existing ghost');
+assert.equal(ghostVisibility({ ...shown, enabled: true }), true);
 // A genuinely new assistant node gets a fresh key and can show again.
 assert.equal(ghostVisibility({ ...shown, activeKey: 'assistant:turn8:step1', retiredKey: shown.activeKey }), true);
 assert.equal(composerLabels('zh-TW').badge, 'Tab ↹');
 assert.match(composerLabels('zh-TW').title, /Esc 收起/);
 assert.match(composerLabels('en-US').accept, /Accept next-turn prediction/);
 assert.match(composerLabels(undefined).title, /Esc to dismiss/);
-
+assert.equal(clampLength(2), 20);
+assert.equal(clampLength(999), 300);
+assert.equal(clampLength('oops'), 140);
+assert.match(settingsLabels('zh-TW').enabledTitle, /啟用下一句預測/);
+assert.match(settingsLabels('en-US').enabledTitle, /Enable next-turn predictions/);
+assert.match(settingsLabels('zh-TW').reset, /恢復預設值/);
 console.log('dsh-next-turn-ghost tests passed');

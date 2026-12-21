@@ -8,6 +8,7 @@ window.__ModuleLoader__.load({
     const useIsoLayoutEffect = React.useLayoutEffect || useEffect;
 
     const MARKER = 'DSH_NEXT_TURN';
+    const SETTINGS_NAMESPACE = 'dsh-next-turn-ghost';
     // Client safety bound; the host asks for <=140 by default and allows up to 300.
     const MAX_CHARS = 300;
     const COMMENT_RE = /^ {0,3}<!--\s*DSH_NEXT_TURN\s*[:：]\s*([\s\S]*?)\s*-->[ \t]*$/;
@@ -42,6 +43,7 @@ window.__ModuleLoader__.load({
     function ghostVisibility(input) {
       return Boolean(
         input.prediction && input.activeKey
+        && input.enabled !== false
         && input.activeKey !== input.retiredKey
         && input.running === false
         && input.phase === 'plain'
@@ -56,6 +58,90 @@ window.__ModuleLoader__.load({
         ? { accept: '採納下一句預測', title: 'Tab 採納預測；Esc 收起', badge: 'Tab ↹' }
         : { accept: 'Accept next-turn prediction', title: 'Tab to accept · Esc to dismiss', badge: 'Tab ↹' };
     }
+
+    function settingsLabels(locale) {
+      const zh = /^zh(?:-|_|$)/i.test(String(locale || ''));
+      if (!zh) return {
+        title: 'Next-Turn Ghost', subtitle: 'Same-model next-turn prediction for the DSH composer.',
+        enabledTitle: 'Enable next-turn predictions', enabledDesc: 'When off, new replies are not asked for a prediction and existing ghost text hides immediately.',
+        lengthTitle: 'Prediction length limit', lengthDesc: 'Soft limit sent to the conversation model. Displayed output is always bounded to 300 characters.',
+        characters: 'characters', keyHintTitle: 'Show the acceptance keycap', keyHintDesc: 'Show Tab ↹ beside a ghost suggestion on wide composers. Tab still accepts when the keycap is hidden.',
+        reset: 'Restore defaults', resetDesc: 'Clear all overrides for this plugin and inherit its defaults.',
+        loading: 'Loading settings…', unavailable: 'This profile does not expose the plugin settings form.', readonly: 'Settings are read-only in this window.',
+        rejected: 'The Host refused the change. Check the value and try again.', failed: 'Could not save the setting. Check the Host connection.',
+        range: 'Enter a whole number from 20 to 300.', saving: 'Saving…',
+      };
+      return {
+        title: 'Next-Turn Ghost', subtitle: '由同一個對話模型預測你的下一句，顯示在 DSH 空白輸入框。',
+        enabledTitle: '啟用下一句預測', enabledDesc: '關閉後，新回覆不再收到預測指示，目前既有的灰字也會立即隱藏。',
+        lengthTitle: '預測長度上限', lengthDesc: '寫入模型指示的軟性上限；畫面輸出仍一律限制在 300 字元內。',
+        characters: '字元', keyHintTitle: '顯示採納鍵帽', keyHintDesc: '寬版輸入框建議右側顯示 Tab ↹。鍵帽收起時 Tab 快捷仍有效。',
+        reset: '恢復預設值', resetDesc: '清除這個外掛在本 profile 的全部覆寫值。',
+        loading: '正在讀取設定…', unavailable: '目前 profile 沒有提供此外掛的設定表單。', readonly: '這個視窗的設定為唯讀。',
+        rejected: 'Host 拒絕了這次修改，請確認數值後再試。', failed: '儲存設定失敗，請檢查 Host 連線。',
+        range: '請輸入 20–300 的整數。', saving: '儲存中…',
+      };
+    }
+
+    function clampLength(value) {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return 140;
+      return Math.max(20, Math.min(300, Math.round(n)));
+    }
+
+    const SETTINGS_STYLE = {
+      page: {
+        boxSizing: 'border-box', width: '100%', maxWidth: '760px', margin: '0 auto', padding: '24px clamp(14px, 4vw, 36px) 48px',
+        color: 'var(--dsw-alias-label-primary, inherit)', fontFamily: 'inherit', fontSize: '14px', lineHeight: 1.55,
+      },
+      header: { display: 'flex', alignItems: 'center', gap: '14px', margin: '0 0 18px' },
+      logo: { width: '44px', height: '44px', borderRadius: '11px', objectFit: 'contain', flex: '0 0 auto' },
+      h2: { margin: 0, fontSize: '20px', lineHeight: 1.3, fontWeight: 650 },
+      subtitle: { margin: '4px 0 0', color: 'var(--dsw-alias-label-secondary, #777)', fontSize: '13px' },
+      card: {
+        border: '1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.28))', borderRadius: '12px',
+        padding: '16px 18px', marginTop: '12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+        gap: '20px', background: 'var(--dsw-alias-bg-layer-1, transparent)',
+      },
+      copy: { minWidth: 0 },
+      label: { fontWeight: 600, fontSize: '14px' },
+      desc: { color: 'var(--dsw-alias-label-secondary, #777)', fontSize: '12px', marginTop: '3px' },
+      switch: (on, disabled) => ({
+        position: 'relative', flex: '0 0 auto', width: '38px', height: '22px', padding: 0, borderRadius: '999px',
+        border: '1px solid var(--dsw-alias-border-l3, rgba(128,128,128,.45))', cursor: disabled ? 'default' : 'pointer',
+        background: on ? 'var(--dsw-alias-state-business-primary, #4d6bfe)' : 'var(--dsw-alias-bg-layer-3, rgba(128,128,128,.28))',
+        opacity: disabled ? 0.55 : 1, transition: 'background 120ms ease',
+      }),
+      knob: (on) => ({
+        position: 'absolute', display: 'block', top: '2px', left: '2px', width: '16px', height: '16px', borderRadius: '50%',
+        background: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,.28)', transform: on ? 'translateX(16px)' : 'translateX(0)',
+        transition: 'transform 120ms ease',
+      }),
+      lengthRow: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' },
+      input: {
+        boxSizing: 'border-box', width: '78px', height: '34px', padding: '0 9px', borderRadius: '8px', textAlign: 'center',
+        color: 'inherit', background: 'transparent', border: '1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.32))',
+        font: 'inherit', outline: 'none',
+      },
+      preset: (active, disabled) => ({
+        height: '30px', padding: '0 10px', borderRadius: '8px', cursor: disabled ? 'default' : 'pointer',
+        color: active ? 'var(--dsw-alias-state-business-primary, #4d6bfe)' : 'inherit',
+        background: active ? 'color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 10%, transparent)' : 'transparent',
+        border: '1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.28))', fontSize: '12px', opacity: disabled ? 0.55 : 1,
+      }),
+      note: { margin: '18px 2px 0', color: 'var(--dsw-alias-label-secondary, #777)', fontSize: '12px' },
+      error: {
+        margin: '12px 0 0', padding: '10px 12px', borderRadius: '9px', fontSize: '13px',
+        color: 'var(--dsw-alias-state-error-primary, #c33)', border: '1px solid var(--dsw-alias-state-error-primary, rgba(200,50,50,.4))',
+        background: 'color-mix(in srgb, var(--dsw-alias-state-error-primary, #c33) 7%, transparent)',
+      },
+      footer: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '14px', marginTop: '18px' },
+      reset: (disabled) => ({
+        height: '32px', padding: '0 12px', borderRadius: '8px', font: 'inherit', fontSize: '12px', whiteSpace: 'nowrap',
+        cursor: disabled ? 'default' : 'pointer', color: 'inherit', background: 'transparent',
+        border: '1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.3))', opacity: disabled ? 0.5 : 1,
+      }),
+    };
 
     function uiLocale() {
       try {
@@ -96,6 +182,138 @@ window.__ModuleLoader__.load({
         badgeTop: Math.round(top - hostTop + Math.max(0, (height - 20) / 2)),
         showBadge,
       };
+    }
+
+    /**
+     * Dedicated Settings page. Values come from the Host Config schema via
+     * ConfigForms; the form serializes writes and reports Host acceptance.
+     */
+    function NextTurnSettings(props) {
+      const { useGhostSettings, setGhostField, resetGhostSettings } = props;
+      const snapshot = useGhostSettings(value => value);
+      const labels = settingsLabels(uiLocale());
+      const ready = snapshot && snapshot.status === 'ready';
+      const writable = Boolean(ready && snapshot.writable);
+      const value = snapshot && snapshot.value ? snapshot.value : {};
+      const currentLength = clampLength(value.maxPredictionChars ?? 140);
+      const enabled = value.enabled !== false;
+      const showKeyHint = value.showKeyHint !== false;
+      const [lengthDraft, setLengthDraft] = useState(String(currentLength));
+      const [busy, setBusy] = useState('');
+      const [error, setError] = useState('');
+
+      useEffect(() => { setLengthDraft(String(currentLength)); }, [currentLength]);
+
+      const commit = async (field, nextValue) => {
+        if (!writable || busy) return false;
+        setBusy(field);
+        setError('');
+        try {
+          const ok = await setGhostField(field, nextValue);
+          if (!ok) setError(labels.rejected);
+          return ok;
+        } catch {
+          setError(labels.failed);
+          return false;
+        } finally { setBusy(''); }
+      };
+
+      const commitLength = () => {
+        const parsed = Number(lengthDraft);
+        if (!Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed < 20 || parsed > 300) {
+          setError(labels.range);
+          setLengthDraft(String(currentLength));
+          return;
+        }
+        setError('');
+        if (parsed === currentLength) return;
+        void commit('maxPredictionChars', parsed);
+      };
+
+      const reset = async () => {
+        if (!writable || busy) return;
+        setBusy('reset');
+        setError('');
+        try {
+          const ok = await resetGhostSettings();
+          if (!ok) setError(labels.rejected);
+        } catch { setError(labels.failed); }
+        finally { setBusy(''); }
+      };
+
+      const disabled = !writable || Boolean(busy);
+      const toggle = (field, checked) => h('button', {
+        type: 'button',
+        role: 'switch',
+        'aria-checked': checked,
+        'aria-label': labels[field === 'enabled' ? 'enabledTitle' : 'keyHintTitle'],
+        'data-dsh-next-turn-setting': field,
+        disabled,
+        onClick: () => { void commit(field, !checked); },
+        style: SETTINGS_STYLE.switch(checked, disabled),
+      }, h('span', { 'aria-hidden': 'true', style: SETTINGS_STYLE.knob(checked) }));
+
+      const status = !snapshot || snapshot.status === 'loading'
+        ? labels.loading
+        : snapshot.status === 'unavailable'
+          ? labels.unavailable
+          : !ready || !snapshot.writable ? labels.readonly : '';
+
+      return h('section', { 'data-dsh-next-turn-settings': 'true', style: SETTINGS_STYLE.page },
+        h('header', { style: SETTINGS_STYLE.header },
+          h('div', null,
+            h('h2', { style: SETTINGS_STYLE.h2 }, labels.title),
+            h('p', { style: SETTINGS_STYLE.subtitle }, labels.subtitle)
+          )
+        ),
+        error ? h('div', { role: 'alert', style: SETTINGS_STYLE.error }, error) : null,
+        status ? h('div', { role: 'status', style: SETTINGS_STYLE.note }, status) : null,
+        h('div', { style: SETTINGS_STYLE.card },
+          h('div', { style: SETTINGS_STYLE.copy },
+            h('div', { style: SETTINGS_STYLE.label }, labels.enabledTitle),
+            h('div', { style: SETTINGS_STYLE.desc }, labels.enabledDesc)
+          ),
+          toggle('enabled', enabled)
+        ),
+        h('div', { style: SETTINGS_STYLE.card },
+          h('div', { style: SETTINGS_STYLE.copy },
+            h('div', { style: SETTINGS_STYLE.label }, labels.lengthTitle),
+            h('div', { style: SETTINGS_STYLE.desc }, labels.lengthDesc)
+          ),
+          h('div', { style: SETTINGS_STYLE.lengthRow },
+            [80, 140, 220].map(limit => h('button', {
+              key: limit, type: 'button', disabled, 'aria-label': `${limit} ${labels.characters}`,
+              'aria-pressed': currentLength === limit,
+              onClick: () => { if (!busy) { setLengthDraft(String(limit)); setError(''); if (limit !== currentLength) void commit('maxPredictionChars', limit); } },
+              style: SETTINGS_STYLE.preset(currentLength === limit, disabled),
+            }, String(limit))),
+            h('input', {
+              type: 'number', inputMode: 'numeric', min: 20, max: 300, step: 10,
+              'aria-label': labels.lengthTitle, 'data-dsh-next-turn-setting': 'maxPredictionChars',
+              value: lengthDraft, disabled,
+              onChange: event => setLengthDraft(event.target.value),
+              onBlur: commitLength,
+              onKeyDown: event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); } },
+              style: SETTINGS_STYLE.input,
+            }),
+            h('span', { style: SETTINGS_STYLE.desc }, labels.characters)
+          )
+        ),
+        h('div', { style: SETTINGS_STYLE.card },
+          h('div', { style: SETTINGS_STYLE.copy },
+            h('div', { style: SETTINGS_STYLE.label }, labels.keyHintTitle),
+            h('div', { style: SETTINGS_STYLE.desc }, labels.keyHintDesc)
+          ),
+          toggle('showKeyHint', showKeyHint)
+        ),
+        h('div', { style: SETTINGS_STYLE.footer },
+          h('div', { style: SETTINGS_STYLE.desc }, busy ? labels.saving : labels.resetDesc),
+          h('button', {
+            type: 'button', disabled, onClick: () => { void reset(); },
+            'data-dsh-next-turn-setting': 'reset', style: SETTINGS_STYLE.reset(disabled),
+          }, labels.reset)
+        )
+      );
     }
 
     /** Return only prose lines outside fenced code, with fences blanked. */
@@ -165,12 +383,16 @@ window.__ModuleLoader__.load({
     }
 
     function NextTurnGhost(props) {
-      const { useChat, useInput, useSession, inputActions } = props;
+      const { useChat, useInput, useSession, inputActions, useGhostSettings } = props;
       const encoded = useChat(encodeLatestPrediction);
       const draft = useInput((s) => s.draft);
       const phase = useInput((s) => s.phase);
       const attachmentIds = useInput((s) => s.attachmentIds);
       const running = useSession((s) => s.running);
+      const ghostSettings = typeof useGhostSettings === 'function' ? useGhostSettings(value => value) : null;
+      const preferences = ghostSettings && ghostSettings.value ? ghostSettings.value : {};
+      const enabled = preferences.enabled !== false;
+      const showKeyHint = preferences.showKeyHint !== false;
       const [retiredKey, setRetiredKey] = useState(null);
       const [layout, setLayout] = useState(null);
       const anchorRef = useRef(null);
@@ -186,6 +408,7 @@ window.__ModuleLoader__.load({
 
       const visible = ghostVisibility({
         prediction,
+        enabled,
         activeKey,
         retiredKey,
         running,
@@ -329,7 +552,7 @@ window.__ModuleLoader__.load({
             pointerEvents: 'none', userSelect: 'none', zIndex: 5,
           },
         }, prediction),
-        box.showBadge ? h('button', {
+        box.showBadge && showKeyHint ? h('button', {
           type: 'button',
           tabIndex: -1,
           'data-dsh-next-turn-badge': 'true',
@@ -349,16 +572,33 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots'],
+      inject: ['slots', 'configForms'],
       apply(ctx) {
+        const form = ctx.configForms.get(SETTINGS_NAMESPACE);
         ctx.slots.inject('conversation.input.overlay', () => ctx.slots.register({
           name: 'conversation.input.overlay',
           id: 'next-turn-ghost',
           order: 80,
+          inject: () => ({ hooks: { ghostSettings: form } }),
         }, NextTurnGhost));
+        ctx.effect(() => ctx.configForms.whileServed([SETTINGS_NAMESPACE], () => ctx.slots.inject('settings.section', () => ctx.slots.register({
+          name: 'settings.section',
+          id: SETTINGS_NAMESPACE,
+          order: 120,
+          label: () => 'Next-Turn Ghost',
+          inject: () => ({
+            hooks: { ghostSettings: form },
+            setGhostField: (field, value) => form.set(field, value),
+            resetGhostSettings: () => Promise.all([
+              form.unset('enabled'),
+              form.unset('maxPredictionChars'),
+              form.unset('showKeyHint'),
+            ]).then(results => results.every(Boolean)),
+          }),
+        }, NextTurnSettings))));
       },
       // Pure helpers exposed for offline tests; not used by the slot runtime.
-      __nextTurnTest: { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, extractPrediction, layoutFromRects },
+      __nextTurnTest: { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, settingsLabels, clampLength, extractPrediction, layoutFromRects },
     };
   },
 });

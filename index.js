@@ -6,6 +6,7 @@
  * puts it in an unrendered Markdown reference definition. No second model call
  * is made and no raw HTML/marker text is shown by DSH's Markdown renderer.
  */
+import z from '@deepseek-ai/schemastery'
 
 export const name = 'dsh-next-turn-ghost';
 export const inject = ['systemPrompt'];
@@ -13,7 +14,27 @@ export const inject = ['systemPrompt'];
 export const SECTION_NAME = 'local:next-turn-ghost';
 export const SECTION_ORDER = 9950;
 export const MARKER_KEY = 'DSH_NEXT_TURN';
-export const DEFAULT_CONFIG = Object.freeze({ enabled: true, maxPredictionChars: 140 });
+export const SETTINGS_NAMESPACE = 'dsh-next-turn-ghost';
+export const DEFAULT_CONFIG = Object.freeze({ enabled: true, maxPredictionChars: 140, showKeyHint: true });
+
+/**
+ * Config-derived live preferences. `.volatile()` fields are projected by the
+ * official DSH Settings/ConfigForms service and remain writable without
+ * reloading the plugin; the Host reads their current `.get()` snapshots at
+ * every prompt assembly.
+ */
+export const Config = z.object({
+  enabled: z.boolean().default(true).volatile(),
+  maxPredictionChars: z.natural().min(20).max(300).default(140).volatile(),
+  showKeyHint: z.boolean().default(true).volatile(),
+});
+
+const readConfigValue = (value, fallback) => {
+  if (value !== null && typeof value === 'object' && typeof value.get === 'function') {
+    try { return value.get() ?? fallback; } catch { return fallback; }
+  }
+  return value ?? fallback;
+};
 
 /**
  * Normalize the optional loader config. Keeping this small and dependency-free
@@ -21,12 +42,13 @@ export const DEFAULT_CONFIG = Object.freeze({ enabled: true, maxPredictionChars:
  */
 export function normalizeConfig(config) {
   const source = config && typeof config === 'object' ? config : {};
-  const enabled = source.enabled !== false;
-  const raw = Number(source.maxPredictionChars);
+  const enabled = readConfigValue(source.enabled, true) !== false;
+  const showKeyHint = readConfigValue(source.showKeyHint, true) !== false;
+  const raw = Number(readConfigValue(source.maxPredictionChars, DEFAULT_CONFIG.maxPredictionChars));
   const maxPredictionChars = Number.isFinite(raw)
     ? Math.max(20, Math.min(300, Math.trunc(raw)))
     : DEFAULT_CONFIG.maxPredictionChars;
-  return Object.freeze({ enabled, maxPredictionChars });
+  return Object.freeze({ enabled, maxPredictionChars, showKeyHint });
 }
 
 /**
@@ -77,14 +99,23 @@ export const NEXT_TURN_INSTRUCTION = buildInstruction();
  * @param {import('@deepseek-ai/cordis').Context} ctx
  */
 export function apply(ctx, config) {
-  const settings = normalizeConfig(config);
   ctx.systemPrompt.section({
     name: SECTION_NAME,
     order: SECTION_ORDER,
     interpolate: false,
-    text: (context) => settings.enabled && isEligibleSession(context)
-      ? buildInstruction(settings.maxPredictionChars)
-      : '',
+    text: (context) => {
+      // Read volatile references at assembly time, never a boot-time snapshot.
+      const current = normalizeConfig(config);
+      return current.enabled && isEligibleSession(context)
+        ? buildInstruction(current.maxPredictionChars)
+        : '';
+    },
     retirement: '[Next-Turn Prompt Prediction — retired] Do not append any [dsh-next-turn] prediction definition in future replies.',
   });
+  // We ship our own ConfigForms-backed page; suppress duplicate schema-only forms.
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['settings'], (child) => {
+      child.effect(() => child.settings.configure({ auto: false }, ctx.fiber));
+    });
+  }
 }
