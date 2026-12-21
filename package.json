@@ -1,6 +1,6 @@
 {
   "name": "dsh-next-turn-ghost",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "description": "Same-model next-turn prompt prediction with ghost text and Tab acceptance for DeepSeek Harness.",
   "type": "module",
   "license": "MIT",
@@ -20,12 +20,17 @@
   "peerDependencies": {
     "@deepseek-ai/schemastery": "^3.18.3"
   },
+  "devDependencies": {
+    "jsdom": "^27.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
   "engines": {
     "node": ">=22",
     "dsh": ">=0.3.0-rc.4 <0.4.0"
   },
   "scripts": {
-    "test": "node test.mjs && node runtime-contract.test.mjs && node --test cleanup-history.test.mjs",
+    "test": "node test.mjs && node runtime-contract.test.mjs && node react-integration.test.mjs && node --test cleanup-history.test.mjs",
     "cleanup-history": "node cleanup-history.mjs"
   },
   "exports": {

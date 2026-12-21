@@ -726,7 +726,7 @@ window.__ModuleLoader__.load({
         }, NextTurnSettings))));
       },
       // Pure helpers exposed for offline tests; not used by the slot runtime.
-      __nextTurnTest: { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, ghostAnnouncement, extractPrediction, layoutFromRects },
+      __nextTurnTest: { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, ghostAnnouncement, extractPrediction, layoutFromRects, NextTurnGhost, NextTurnSettings },
     };
   },
 });

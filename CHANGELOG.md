@@ -103,3 +103,8 @@ Public releases begin at **v0.2.0**. The `0.1.x` entries were local prototype it
 
 - DSH ChatSnapshot.nodes 是 identity-stable live store，不能作 WeakMap key；改以每次 publication 更換的頂層 snapshot 為 key。修正首次串流空結果被永久快取導致 settled 後仍不顯示的 regression。
 - 還原 optional ConfigForms 不阻塞顯示、fallback 無量測版位，保留 v0.7.1 其餘 parser/keyboard/a11y/cache 修正。
+
+## v0.7.4 React/jsdom 整合測試
+
+- 新增 react-integration.test.mjs：真實 React 19 createRoot + jsdom 掛載 NextTurnGhost／NextTurnSettings，覆蓋穩定 nodes store 更新、灰字出現／打字覆蓋／刪除恢復、Tab/→ 採納、插入失敗不吞鍵、焦點外 Esc 不攔截、設定頁 mount 與寫入。
+- devDependencies 僅供 CI／本地測試，不進 runtime bundle。
