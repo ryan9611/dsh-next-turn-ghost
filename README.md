@@ -9,6 +9,8 @@ Let the conversation's **own model** predict what you are likely to type next an
 - Typing covers the ghost while your draft is non-empty. Delete everything back to an empty draft and the suggestion returns; it is not permanently dismissed by typing.
 - `Esc` dismisses the suggestion for that assistant turn. Accepting it or starting another turn also retires it; a new assistant response gets a new suggestion slot.
 - IME composition is never intercepted. Only editable focus inside the active composer accepts keys.
+- The overlay measures the composer's real line box, so font-size and viewport changes keep text and keycap aligned. Narrow/mobile composers hide the keycap rather than overlapping the suggestion; `Tab` still works.
+- No page-wide MutationObserver or DOM text rewriting runs while streaming. Geometry updates use ResizeObserver/window resize only while a suggestion is actually visible.
 
 ## Requirements and scope
 

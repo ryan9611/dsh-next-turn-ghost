@@ -51,7 +51,7 @@ const plugin = moduleRecord.factory((name) => {
   assert.equal(name, 'react');
   return fakeReact;
 });
-const { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, scrubLegacyComment, extractPrediction } = plugin.__nextTurnTest;
+const { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, extractPrediction, layoutFromRects } = plugin.__nextTurnTest;
 
 let slotName = '';
 let slotOptions = null;
@@ -110,10 +110,23 @@ assert.equal(cleanPrediction(' \n\t '), '');
 assert.equal(cleanPrediction('x'.repeat(500)).length, 300);
 assert.equal(encodeLatestPrediction(snap({ ...settled, data: { ...settled.data, blocks: [{ kind: 'text', text: 'Four-space indented code is not a prediction.\n\n    [dsh-next-turn]: # "DSH_NEXT_TURN: indented fake"' }] } })), '');
 assert.equal(extractPrediction('Inline prose: [dsh-next-turn]: # "DSH_NEXT_TURN: not on its own line"'), '');
-// DOM scrub is only for actual legacy HTML comments, never general prose/code.
-assert.equal(scrubLegacyComment('Answer.\n\n<!-- DSH_NEXT_TURN: old hint -->'), 'Answer.');
-assert.equal(scrubLegacyComment('Discuss `DSH_NEXT_TURN: marker` and `[dsh-next-turn]: # "example"`.'), 'Discuss `DSH_NEXT_TURN: marker` and `[dsh-next-turn]: # "example"`.');
-assert.equal(scrubLegacyComment('Unclosed <!-- DSH_NEXT_TURN: malformed'), 'Unclosed <!-- DSH_NEXT_TURN: malformed');
+// Layout follows the measured editor line; no fixed top/left/right constants.
+const hostRect = { top: 100, left: 80, width: 1120, height: 820 };
+const placeholderRect = { top: 112, left: 94, width: 1000, height: 24 };
+const plainLayout = (...args) => JSON.parse(JSON.stringify(layoutFromRects(...args)));
+assert.deepEqual(plainLayout(hostRect, placeholderRect), {
+  top: 12, left: 14, width: 922, height: 24, badgeTop: 14, showBadge: true,
+});
+assert.deepEqual(plainLayout(hostRect, { top: 120, left: 102, width: 900, height: 32 }), {
+  top: 20, left: 22, width: 822, height: 32, badgeTop: 26, showBadge: true,
+}, 'larger font metrics move text and keycap together');
+assert.deepEqual(plainLayout(hostRect, { top: 112, left: 94, width: 140, height: 24 }), {
+  top: 12, left: 14, width: 140, height: 24, badgeTop: 14, showBadge: false,
+}, 'narrow/mobile composer uses full width and hides keycap instead of overlapping');
+assert.equal(layoutFromRects(hostRect, { top: 112, left: 94, width: 170, height: 24 }).width, 92);
+assert.equal(layoutFromRects(hostRect, { top: 112, left: 94, width: 170, height: 24 }).showBadge, true);
+assert.equal(layoutFromRects(hostRect, { top: 0, left: 0, width: 0, height: 24 }), null, 'unmeasured/hidden editor keeps previous layout');
+assert.equal(layoutFromRects(null, placeholderRect), null);
 
 const shown = {
   prediction: '幫我把更新 watcher 測過一次',

@@ -5,6 +5,7 @@ window.__ModuleLoader__.load({
     const React = require('react');
     const h = React.createElement;
     const { useState, useEffect, useRef } = React;
+    const useIsoLayoutEffect = React.useLayoutEffect || useEffect;
 
     const MARKER = 'DSH_NEXT_TURN';
     // Client safety bound; the host asks for <=140 by default and allows up to 300.
@@ -62,6 +63,39 @@ window.__ModuleLoader__.load({
           || (typeof navigator !== 'undefined' && navigator.language)
           || 'en';
       } catch { return 'en'; }
+    }
+
+    const FALLBACK_LAYOUT = Object.freeze({
+      top: 12, left: 14, width: null, height: 24, badgeTop: 10, showBadge: true,
+    });
+
+    /**
+     * Convert the live placeholder rectangle to coordinates local to the
+     * overlay anchor. Reserving room for the keycap only when the composer is
+     * wide enough avoids overlap on narrow/mobile layouts; larger font sizes
+     * naturally move the ghost and badge with the measured line box.
+     */
+    function layoutFromRects(host, placeholder) {
+      if (!host || !placeholder) return null;
+      const hostWidth = Number(host.width);
+      const width = Number(placeholder.width);
+      const height = Number(placeholder.height);
+      const hostTop = Number(host.top);
+      const hostLeft = Number(host.left);
+      const top = Number(placeholder.top);
+      const left = Number(placeholder.left);
+      if (![hostWidth, width, height, hostTop, hostLeft, top, left].every(Number.isFinite)) return null;
+      if (hostWidth <= 0 || width <= 0 || height <= 0) return null;
+      const showBadge = width >= 170;
+      const textWidth = Math.max(1, Math.floor(width - (showBadge ? 78 : 0)));
+      return {
+        top: Math.round(top - hostTop),
+        left: Math.round(left - hostLeft),
+        width: textWidth,
+        height: Math.ceil(height),
+        badgeTop: Math.round(top - hostTop + Math.max(0, (height - 20) / 2)),
+        showBadge,
+      };
     }
 
     /** Return only prose lines outside fenced code, with fences blanked. */
@@ -130,36 +164,6 @@ window.__ModuleLoader__.load({
       return key + '\u0000' + text;
     }
 
-    /** Pure scalar transform used only on React-rendered legacy HTML comments. */
-    function scrubLegacyComment(value) {
-      return String(value || '').replace(/\s*<!--\s*DSH_NEXT_TURN\s*[:：][\s\S]*?-->/gi, '');
-    }
-
-    /**
-     * Defensive only for pre-0.1.1 visible HTML comments. New reference
-     * definitions are omitted by DSH's renderer and must not be scrubbed from
-     * prose; ordinary explanations/code examples mentioning the marker or
-     * DSH_NEXT_TURN are user-visible content and stay untouched.
-     */
-    function scrubRenderedMarker() {
-      if (typeof document === 'undefined') return;
-      const roots = document.querySelectorAll('[data-chat-flow], [data-chat-flow-kind="assistant-step"], [data-chat-node-key]');
-      for (const root of roots) {
-        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-        let node;
-        const updates = [];
-        while ((node = walker.nextNode())) {
-          if (!node.nodeValue || !node.nodeValue.includes('DSH_NEXT_TURN')) continue;
-          if (node.parentElement && node.parentElement.closest('code, pre')) continue;
-          const next = scrubLegacyComment(node.nodeValue);
-          if (next !== node.nodeValue) updates.push([node, next]);
-        }
-        for (const [textNode, next] of updates) {
-          try { textNode.nodeValue = next; } catch {}
-        }
-      }
-    }
-
     function NextTurnGhost(props) {
       const { useChat, useInput, useSession, inputActions } = props;
       const encoded = useChat(encodeLatestPrediction);
@@ -168,6 +172,7 @@ window.__ModuleLoader__.load({
       const attachmentIds = useInput((s) => s.attachmentIds);
       const running = useSession((s) => s.running);
       const [retiredKey, setRetiredKey] = useState(null);
+      const [layout, setLayout] = useState(null);
       const anchorRef = useRef(null);
       const lastKeyRef = useRef(null);
 
@@ -189,34 +194,64 @@ window.__ModuleLoader__.load({
         attachmentIds,
       });
 
-      // Defensively scrub a rendered hint if a Markdown renderer chose to show
-      // the HTML comment as literal text. Raw node data stays untouched.
-      useEffect(() => {
-        scrubRenderedMarker();
-        if (typeof MutationObserver !== 'function' || !document.body) return undefined;
-        let scheduled = false;
-        const observer = new MutationObserver(() => {
-          if (scheduled) return;
-          scheduled = true;
-          queueMicrotask(() => { scheduled = false; scrubRenderedMarker(); });
-        });
-        observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-        return () => observer.disconnect();
-      }, []);
-
-      // Hide the native placeholder only while ghost text covers the same line.
-      useEffect(() => {
-        if (!visible) return undefined;
+      // Measure the actual editor line instead of assuming fixed CSS padding.
+      // ResizeObserver/listeners replace a body-wide MutationObserver: no work
+      // happens while streaming or typing, only when the composer geometry or
+      // window can change. useLayoutEffect avoids a visible fallback jump.
+      useIsoLayoutEffect(() => {
+        if (!visible) {
+          setLayout(previous => previous === null ? previous : null);
+          return undefined;
+        }
         const anchor = anchorRef.current;
+        // Coordinates are local to the positioned overlay anchor that defines
+        // our absolute containing block, not a possible slot wrapper in between.
+        const host = anchor && (anchor.offsetParent || anchor.parentElement);
         const card = anchor && anchor.closest && anchor.closest('[data-composer-card]');
-        if (!card) return undefined;
+        if (!host || !card) return undefined;
         const placeholder = card.querySelector('[data-composer-placeholder]');
         if (!placeholder) return undefined;
-        const previous = placeholder.style.visibility;
+        const editor = card.querySelector('[data-composer-input]') || card.querySelector('[contenteditable="true"]');
+        let disposed = false;
+        let frame = 0;
+        const measure = () => {
+          if (disposed) return;
+          const next = layoutFromRects(host.getBoundingClientRect(), placeholder.getBoundingClientRect());
+          if (!next) return;
+          setLayout(previous => previous && Object.keys(next).every(key => previous[key] === next[key]) ? previous : next);
+        };
+        const schedule = () => {
+          if (disposed || frame) return;
+          frame = (typeof requestAnimationFrame === 'function' ? requestAnimationFrame : setTimeout)(() => {
+            frame = 0;
+            measure();
+          }, 16);
+        };
+        const previousVisibility = placeholder.style.visibility;
         placeholder.style.visibility = 'hidden';
         card.setAttribute('data-dsh-next-turn-active', 'true');
+        measure();
+        let observer = null;
+        if (typeof ResizeObserver === 'function') {
+          observer = new ResizeObserver(schedule);
+          observer.observe(card);
+          observer.observe(host);
+          observer.observe(placeholder);
+          if (editor) observer.observe(editor);
+        }
+        window.addEventListener('resize', schedule, { passive: true });
+        if (window.visualViewport) window.visualViewport.addEventListener('resize', schedule, { passive: true });
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(schedule, () => {});
         return () => {
-          placeholder.style.visibility = previous;
+          disposed = true;
+          if (frame) {
+            if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
+            else clearTimeout(frame);
+          }
+          if (observer) observer.disconnect();
+          window.removeEventListener('resize', schedule);
+          if (window.visualViewport) window.visualViewport.removeEventListener('resize', schedule);
+          placeholder.style.visibility = previousVisibility;
           card.removeAttribute('data-dsh-next-turn-active');
         };
       }, [visible, prediction]);
@@ -277,6 +312,7 @@ window.__ModuleLoader__.load({
 
       if (!visible) return null;
       const labels = composerLabels(uiLocale());
+      const box = layout || FALLBACK_LAYOUT;
       return h(React.Fragment, null,
         h('span', {
           ref: anchorRef,
@@ -284,14 +320,16 @@ window.__ModuleLoader__.load({
           'data-dsh-next-turn-text': prediction,
           'aria-hidden': 'true',
           style: {
-            position: 'absolute', top: '12px', left: '14px', right: '86px',
-            height: '24px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+            position: 'absolute', top: box.top, left: box.left,
+            width: box.width === null ? undefined : box.width,
+            right: box.width === null ? 86 : undefined,
+            height: box.height, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
             fontFamily: 'inherit', fontSize: 'inherit', lineHeight: 'inherit', fontWeight: 'inherit',
             color: 'var(--dsw-alias-label-caption, #81858c)', opacity: 'var(--dsh-next-turn-opacity, 0.78)',
             pointerEvents: 'none', userSelect: 'none', zIndex: 5,
           },
         }, prediction),
-        h('button', {
+        box.showBadge ? h('button', {
           type: 'button',
           tabIndex: -1,
           'data-dsh-next-turn-badge': 'true',
@@ -300,13 +338,13 @@ window.__ModuleLoader__.load({
           onMouseDown: (event) => event.preventDefault(),
           onClick: (event) => { event.preventDefault(); event.stopPropagation(); accept(); },
           style: {
-            position: 'absolute', top: '10px', right: '12px', zIndex: 6,
+            position: 'absolute', top: box.badgeTop, right: '12px', zIndex: 6,
             display: 'inline-flex', alignItems: 'center', height: '20px', padding: '0 5px',
             border: '1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.35))', borderRadius: '5px',
             background: 'transparent', color: 'var(--dsw-alias-label-caption, #81858c)',
             fontFamily: 'inherit', fontSize: '11px', lineHeight: '16px', cursor: 'pointer', opacity: 0.82,
           },
-        }, labels.badge)
+        }, labels.badge) : null
       );
     }
 
@@ -320,7 +358,7 @@ window.__ModuleLoader__.load({
         }, NextTurnGhost));
       },
       // Pure helpers exposed for offline tests; not used by the slot runtime.
-      __nextTurnTest: { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, extractPrediction, scrubLegacyComment },
+      __nextTurnTest: { encodeLatestPrediction, cleanPrediction, ghostVisibility, composerLabels, extractPrediction, layoutFromRects },
     };
   },
 });
