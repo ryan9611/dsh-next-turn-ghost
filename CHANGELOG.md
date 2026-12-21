@@ -179,3 +179,6 @@ Public releases begin at **v0.2.0**. The `0.1.x` entries were local prototype it
 ## v0.12.0-preview.3
 - Fix accepted ghost lifecycle: Tab/Right/badge insertion no longer retires the prediction; non-empty inserted draft hides it naturally and deleting the draft restores the same suggestion. Esc/new assistant turn still retire. Regression tests cover acceptance then delete/restore.
 - Still preview; one-click Host-to-Client history bridge remains pending.
+
+## v0.12.0
+- Completes opt-in history bootstrap bridge: authenticated Host POST route `/api/dsh-next-turn-ghost.history-bootstrap` uses official connection.fetch.register + sessionQuery scanner; Client settings button invokes same-origin POST, validates aggregate-only response, persists numeric profile. No raw history crosses route or is stored. Scanner caps 200 newest sessions/500 messages/10 years; aborts with request signal. UI test still requires authenticated live roundtrip.

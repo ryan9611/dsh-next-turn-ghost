@@ -298,9 +298,9 @@ console.log('dsh-next-turn-ghost tests passed');
       calls.push(id);
       if (id === 'broken') throw new Error('corrupt');
       if (id === 'ok') return { header: { id }, events: [
-        { type: 'user/message', time: 10, data: { content: [{ type: 'text', text: '幫我跑 SECRET_VALUE 測試？' }] } },
+        { type: 'user/message', time: Date.now() - 1000, data: { content: [{ type: 'text', text: '幫我跑 SECRET_VALUE 測試？' }] } },
         { type: 'assistant/message', time: 11, data: { content: [{ type: 'text', text: 'PRIVATE_ASSISTANT' }] } },
-        { type: 'user/message', time: 12, data: { content: [{ type: 'text', text: '先更新文件' }] } },
+        { type: 'user/message', time: Date.now() - 900, data: { content: [{ type: 'text', text: '先更新文件' }] } },
         { type: 'user/message', time: 13, data: { content: [{ type: 'text', text: 'Agent lead sent a message: relayed instructions' }] } },
         { type: 'user/message', time: 14, data: { content: [{ type: 'text', text: 'x' }] } },
         { type: 'user/message', time: 15, data: { content: [{ type: 'text', text: 'A'.repeat(4001) }] } },
@@ -322,5 +322,11 @@ console.log('dsh-next-turn-ghost tests passed');
   const none = await host.scanStyleBootstrap(query, { maxMessages: 0 });
   assert.equal(none.messageCount, 0);
   await assert.rejects(() => host.scanStyleBootstrap({}), /sessionQuery service required/);
+  const response = await host.handleHistoryBootstrap({ sessionQuery: query }, new Request('http://localhost/api/dsh-next-turn-ghost.history-bootstrap?days=3650&maxSessions=20', { method: 'POST' }));
+  assert.equal(response.status, 200);
+  const wire = await response.text();
+  assert.ok(!wire.includes('SECRET_VALUE') && !wire.includes('先更新'));
+  assert.equal(JSON.parse(wire).messageCount, 2);
+  assert.equal((await host.handleHistoryBootstrap({ sessionQuery: query }, new Request('http://localhost/api/dsh-next-turn-ghost.history-bootstrap'))).status, 405);
 }
 console.log('sessionQuery style-bootstrap scanner tests passed');

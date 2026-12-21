@@ -7,7 +7,25 @@
  * is made and no raw HTML/marker text is shown by DSH's Markdown renderer.
  */
 import z from '@deepseek-ai/schemastery'
+import { scanStyleBootstrap } from './style-bootstrap.mjs'
 export { messageFeatures, scanStyleBootstrap } from './style-bootstrap.mjs'
+export const HISTORY_BOOTSTRAP_PATH = '/api/dsh-next-turn-ghost.history-bootstrap'
+
+export async function handleHistoryBootstrap(ctx, request) {
+  if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 })
+  try {
+    const url = new URL(request.url)
+    const days = Math.max(0, Math.min(3650, Number(url.searchParams.get('days')) || 3650))
+    const maxSessions = Math.max(1, Math.min(500, Number(url.searchParams.get('maxSessions')) || 200))
+    const payload = await scanStyleBootstrap(ctx.sessionQuery, {
+      maxSessions, maxMessages: 500, sinceMs: days ? Date.now() - days * 86400000 : 0, signal: request.signal,
+    })
+    return Response.json(payload, { headers: { 'cache-control': 'no-store' } })
+  } catch (error) {
+    if (request.signal.aborted) return new Response('Aborted', { status: 499 })
+    return Response.json({ error: 'history-bootstrap-failed' }, { status: 500 })
+  }
+}
 
 export const name = 'dsh-next-turn-ghost';
 export const inject = ['systemPrompt'];
@@ -130,6 +148,12 @@ export function apply(ctx, config) {
   });
   // We ship our own ConfigForms-backed page; suppress duplicate schema-only forms.
   if (typeof ctx.inject === 'function') {
+    ctx.inject(['connection', 'sessionQuery'], (child) => {
+      child.connection.fetch.register({
+        path: HISTORY_BOOTSTRAP_PATH, methods: ['POST'], requestBody: 'buffered',
+        fetch: request => handleHistoryBootstrap(child, request),
+      })
+    })
     ctx.inject(['settings'], (child) => {
       child.effect(() => child.settings.configure({ auto: false }, ctx.fiber));
     });

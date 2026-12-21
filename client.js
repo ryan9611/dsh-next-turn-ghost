@@ -261,7 +261,7 @@ window.__ModuleLoader__.load({
       let payload;
       try { payload = JSON.parse(String(text || '')); } catch { return false; }
       if (!payload || payload.version !== 1 || payload.kind !== 'dsh-next-turn-style-bootstrap' || !payload.mean || !Number(payload.messageCount)) return false;
-      if (Object.keys(payload).some(k => !['version','kind','messageCount','mean','createdAt'].includes(k))) return false;
+      if (Object.keys(payload).some(k => !['version','kind','messageCount','mean','createdAt','stats'].includes(k))) return false;
       writePersonalization(applyHistoricalBootstrap(readPersonalization(), payload));
       return true;
     }
@@ -345,6 +345,7 @@ window.__ModuleLoader__.load({
         personalizationTitle: 'Learn locally from my choices', personalizationDesc: 'Personalizes candidate ranking on this device using aggregate numeric features only. Selecting a lower-ranked candidate or sending any message you typed yourself supplies learning signals, even when no ghost was shown; raw text is never stored by personalization.',
         learnedLabel: 'What has been learned', clearLearned: 'Clear learned data', clearLearnedDesc: 'Delete local preference weights and counters. Settings are unchanged.',
         onboardingTitle: 'Quick style setup', onboardingDesc: 'Choose a few style preferences for an immediate low-weight starting prior; real use will adjust it.', onboardingApply: 'Apply style setup', onboardLength: 'Response style', onboardShort: 'Short and concise', onboardLong: 'Fuller detail', onboardStance: 'Next-step style', onboardAction: 'Direct actionable commands', onboardDiscussion: 'Questions and discussion', onboardTechnical: 'Technical wording', onboardKeep: 'Keep technical terms', onboardPlain: 'Plain language', importTitle: 'Import aggregate history bootstrap', importDesc: 'Import a JSON file containing only message counts and averaged numeric features (no message text).', importFile: 'Choose bootstrap JSON',
+        scanHistory: 'Scan my DSH history (opt-in)', scanning: 'Scanning locally…', scanDone: 'History scanned; aggregate preferences applied', scanFailed: 'History scan failed. Nothing was changed.',
         acceptTitle: 'Acceptance key', acceptDesc: 'Key that turns the ghost suggestion into editable draft text without sending.', acceptTab: 'Tab (recommended)', acceptRight: '→ Right arrow',
         reset: 'Restore defaults', resetDesc: 'Clear all overrides for this plugin and inherit its defaults.',
         loading: 'Loading settings…', unavailable: 'This profile does not expose the plugin settings form.', readonly: 'Settings are read-only in this window.',
@@ -360,6 +361,7 @@ window.__ModuleLoader__.load({
         personalizationTitle: '在本機從我的選擇學習', personalizationDesc: '只以彙總的數值特徵在本機調整候選排序。主動選較後候選、或親手輸入並送出任何訊息（即使當下沒有灰字）都會提供訊號；個人化不保存原始句子。',
         learnedLabel: '目前學到的偏好', clearLearned: '清除學習資料', clearLearnedDesc: '刪除本機偏好權重與計數，不改動外掛設定。',
         onboardingTitle: '快速風格設定', onboardingDesc: '選幾個明確偏好，立即形成低權重起始先驗；實際使用後仍會持續調整。', onboardingApply: '套用風格設定', onboardLength: '回覆風格', onboardShort: '精簡短句', onboardLong: '較完整詳細', onboardStance: '下一步語氣', onboardAction: '直接可執行的指令', onboardDiscussion: '提問與討論', onboardTechnical: '技術用語', onboardKeep: '保留技術詞彙', onboardPlain: '盡量白話', importTitle: '匯入聚合歷史 bootstrap', importDesc: '匯入只含訊息計數與平均數值特徵的 JSON（不含任何訊息原文）。', importFile: '選擇 bootstrap JSON',
+        scanHistory: '掃描我的 DSH 歷史（自願啟用）', scanning: '正在本機掃描…', scanDone: '歷史掃描完成，已套用聚合偏好', scanFailed: '歷史掃描失敗，未改動任何資料。',
         acceptTitle: '採納按鍵', acceptDesc: '把灰字建議插入成可編輯草稿、不直接送出的按鍵。', acceptTab: 'Tab（推薦）', acceptRight: '→ 右方向鍵',
         reset: '恢復預設值', resetDesc: '清除這個外掛在本 profile 的全部覆寫值。',
         loading: '正在讀取設定…', unavailable: '目前 profile 沒有提供此外掛的設定表單。', readonly: '這個視窗的設定為唯讀。',
@@ -493,6 +495,18 @@ window.__ModuleLoader__.load({
       const currentLengthRef = useRef(currentLength);
       const [learnedProfile, setLearnedProfile] = useState(() => readPersonalization());
       const [onboarding, setOnboarding] = useState({ length: 'short', stance: 'action', technical: 'keep' });
+      const [scanStatus, setScanStatus] = useState('');
+      const scanHistory = async () => {
+        setScanStatus(labels.scanning);
+        try {
+          const response = await fetch('api/dsh-next-turn-ghost.history-bootstrap?days=3650&maxSessions=200', { method: 'POST' });
+          if (!response.ok) throw new Error('scan failed');
+          const text = await response.text();
+          if (!importHistoricalBootstrap(text)) throw new Error('invalid aggregate');
+          setLearnedProfile(readPersonalization());
+          setScanStatus(labels.scanDone);
+        } catch { setScanStatus(labels.scanFailed); }
+      };
       useEffect(() => subscribePersonalization(setLearnedProfile), []);
 
       useEffect(() => { setLengthDraft(String(currentLength)); }, [currentLength]);
@@ -663,7 +677,9 @@ window.__ModuleLoader__.load({
         h('div', { style: SETTINGS_STYLE.card },
           h('div', { style: SETTINGS_STYLE.copy },
             h('div', { style: SETTINGS_STYLE.label }, labels.importTitle),
-            h('div', { style: SETTINGS_STYLE.desc }, labels.importDesc)
+            h('div', { style: SETTINGS_STYLE.desc }, labels.importDesc),
+            h('button', { type: 'button', disabled: !personalization || scanStatus === labels.scanning, 'data-dsh-next-turn-setting': 'scanHistory', style: SETTINGS_STYLE.reset(!personalization), onClick: () => { void scanHistory(); } }, scanStatus === labels.scanning ? labels.scanning : labels.scanHistory),
+            scanStatus && scanStatus !== labels.scanning ? h('div', { role: 'status', style: SETTINGS_STYLE.desc }, scanStatus) : null
           ),
           h('input', { type: 'file', accept: '.json,application/json', disabled: !personalization, 'aria-label': labels.importFile, 'data-dsh-next-turn-setting': 'importBootstrap', onChange: event => { const file = event.target.files && event.target.files[0]; if (file) void file.text().then(text => { if (importHistoricalBootstrap(text)) setLearnedProfile(readPersonalization()); }); } })
         ),

@@ -15,13 +15,14 @@ export function messageFeatures(text) {
   };
 }
 
-export async function scanStyleBootstrap(query, { maxSessions = 200, maxMessages = 500, sinceMs = 0 } = {}) {
+export async function scanStyleBootstrap(query, { maxSessions = 200, maxMessages = 500, sinceMs = 0, signal } = {}) {
   if (!query || typeof query.listSessions !== 'function' || typeof query.readSession !== 'function') throw new TypeError('sessionQuery service required');
   const records = await query.listSessions();
   const stats = { scanned: 0, skippedOrigin: 0, skippedError: 0, messages: 0, skippedShort: 0, skippedLong: 0, eligibleSessions: 0 };
   const sums = Object.fromEntries(FEATURES.map(k => [k, 0]));
   let used = 0;
   for (const record of Array.isArray(records) ? records.slice(0, maxSessions) : []) {
+    if (signal && signal.aborted) throw signal.reason || new Error('aborted');
     const h = (record && record.header) || {};
     if (h.origin === 'subagent' || h.origin === 'side' || Number(h.delegationDepth || 0) > 0) { stats.skippedOrigin++; continue; }
     if (!h.id) continue;
