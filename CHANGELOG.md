@@ -116,3 +116,9 @@ Public releases begin at **v0.2.0**. The `0.1.x` entries were local prototype it
 - Overlay 初始選最高排名；`↑/↓` 在候選間循環，`Tab` 或設定之 `→` 只把目前選中的候選插入真正草稿，不自動送出。無量測／未顯示時不攔鍵。
 - 多候選時鍵帽顯示 `1/3` 等位置；`aria-live` 播報第幾個及上下鍵切換提示。去重、個別 Unicode 安全截斷並保留 300 安全硬上限。
 - 真 React/jsdom integration 新增 ranked 三個候選：Down 1→2→3→1、Up wrap 到3、只接受選中第三個。
+
+
+## v0.8.1 候選多樣性強化
+- Host 指示要求每個候選代表不同 speech act／下一步，明確禁止同義詞、語氣、禮貌、標點或 emoji 變體；可少給（2 或 1），不得硬湊。
+- Client cleanCandidates 以 NFKC、去空白標點、包含度（短句≥2字且占長句65%）與字元 bigram Jaccard≥0.75 過濾近似重複；保留合法的單字元／emoji／標點回覆。
+- 注意：這是提示詞＋字面近似防護，不是 embedding／LLM 語意分類器；不同措辭但相同意圖仍可能通過，需靠模型遵守及實測評分。

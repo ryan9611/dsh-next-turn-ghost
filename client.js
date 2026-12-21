@@ -48,12 +48,39 @@ window.__ModuleLoader__.load({
       const out = [];
       for (const part of String(raw || '').split(/\s*\u27c2\s*/u)) {
         const text = cleanPrediction(part, maxChars);
-        if (!text || seen.has(text)) continue;
-        seen.add(text);
+        if (!text) continue;
+        const normalized = text.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}\p{Z}\s]/gu, '') || text.trim();
+        if (seen.has(normalized) || out.some(other => candidatesTooSimilar(text, other))) continue;
+        seen.add(normalized);
         out.push(text);
         if (out.length === 5) break;
       }
       return out;
+    }
+
+    function candidatesTooSimilar(a, b) {
+      const norm = s => s.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}\p{Z}\s]/gu, '') || s.trim();
+      const na = norm(a);
+      const nb = norm(b);
+      if (!na || !nb) return true;
+      if (na === nb) return true;
+      const shorter = na.length <= nb.length ? na : nb;
+      const longer = na.length <= nb.length ? nb : na;
+      // Near-identical extension/politeness fillers around the same core.
+      if (shorter.length >= 2 && longer.includes(shorter) && shorter.length / longer.length >= 0.65) return true;
+      if (na.length < 3 || nb.length < 3) return false;
+      const grams = s => {
+        const points = Array.from(s);
+        const set = new Set();
+        for (let i = 0; i < points.length - 1; i++) set.add(points[i] + points[i + 1]);
+        return set;
+      };
+      const ga = grams(na);
+      const gb = grams(nb);
+      let shared = 0;
+      for (const g of ga) if (gb.has(g)) shared++;
+      const union = ga.size + gb.size - shared;
+      return union > 0 && shared / union >= 0.75;
     }
 
     /**
