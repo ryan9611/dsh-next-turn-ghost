@@ -2,9 +2,10 @@
 
 [English](README.md) | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md)
 
-**Version 0.9.3** · MIT · DeepSeek Harness Web/Desktop plugin
+**Version 0.10.0** · MIT · DeepSeek Harness Web/Desktop plugin
 
 Same-model next-message predictions as gray ghost text in the empty composer. The trailing hidden Markdown definition is written by the conversation model itself: no second inference, auxiliary route, API key, telemetry, or external endpoint.
+- **Local personalization (v0.10).** Optional on-device learning from (a) actively selecting a lower-ranked candidate and (b) typed-and-sent wording. Only aggregate numeric feature weights/counts are stored in localStorage, never raw text; fewer than 3 signals never rerank. Settings show what was learned and can clear it. The first-ranked candidate being accepted alone is not used as self-reinforcing training data.
 
 ## Features
 

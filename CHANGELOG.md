@@ -152,3 +152,12 @@ Public releases begin at **v0.2.0**. The `0.1.x` entries were local prototype it
 - 六語系語言列全部改成一致的可點連結（English 也可回首頁）。
 - 繁中／簡中安裝步驟與自架 index 說明補成當地語言，不再混雜英文段落。
 - 驗證每份表格欄數、圍欄、相對連結、六語互鏈、GitHub 與 npm tarball 清單；runtime 不變。
+
+
+## v0.10.0 本機偏好回饋與學習
+- 新 Config `personalization` 預設 true，可在設定頁關閉；Restore defaults 同時 unset。
+- Client localStorage `dsh-next-turn-ghost.personalization.v1` 只存 version、4 個數值特徵（concise/action/question/technical）的權重、samples/selections/authored/dismissed、updatedAt；不含任何 prediction、使用者原文、session id 或網路傳送。
+- 有效訊號：使用者主動選排名第 2 名以後候選並 Tab/→/點擊採納（pairwise，rate 0.4）；親手修改/輸入並實際送出新 turn（rate 0.18）。直接接受原第一名不更新權重，避免系統自己教自己；接受後原樣送出也不算 authored。
+- 每次更新輕微 decay 0.995、weights 夾在 ±2；少於 3 signals 不合個人化重排，3+ 才以 confidence=s/(s+5)、原排名小 prior 和個人特徵分數混合排序。純函式可測、可關、可清。
+- 設定頁第六開關「在本機從我的選擇學習」，顯示 learned summary 與 signals 計數，提供「清除學習資料」只刪本地統計不改 Config。Esc 只記 dismissed count；單純打字覆蓋/刪除恢復不算拒絕。
+- React/jsdom 真實整合覆蓋：Down+Tab 寫入 selections=1、typed submit 寫入 authored=1、localStorage 無原文、3 signals 後重排、關閉恢復 host 排名且不刪 weights、clear 立即刪除。

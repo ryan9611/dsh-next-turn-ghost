@@ -34,8 +34,8 @@ assert.match(section.text({ session: { header: { origin: 'rewind' } } }), /Next-
 let tuned = null;
 host.apply({ systemPrompt: { section(s) { tuned = s; } } }, { enabled: true, maxPredictionChars: 999 });
 assert.match(tuned.text(ordinaryContext), /never over 300 characters/, 'length setting is bounded');
-assert.deepEqual(host.normalizeConfig({ enabled: false, maxPredictionChars: 12 }), { enabled: false, maxPredictionChars: 20, showKeyHint: true, acceptKey: 'Tab', actionableOnly: false });
-assert.deepEqual(host.normalizeConfig({ maxPredictionChars: 'wat', showKeyHint: false, acceptKey: 'Right', actionableOnly: true }), { enabled: true, maxPredictionChars: 140, showKeyHint: false, acceptKey: 'Right', actionableOnly: true });
+assert.deepEqual(host.normalizeConfig({ enabled: false, maxPredictionChars: 12 }), { enabled: false, maxPredictionChars: 20, showKeyHint: true, acceptKey: 'Tab', actionableOnly: false, personalization: true });
+assert.deepEqual(host.normalizeConfig({ maxPredictionChars: 'wat', showKeyHint: false, acceptKey: 'Right', actionableOnly: true }), { enabled: true, maxPredictionChars: 140, showKeyHint: false, acceptKey: 'Right', actionableOnly: true, personalization: true });
 assert.equal(host.normalizeConfig({ acceptKey: 'F13' }).acceptKey, 'Tab');
 let off = null;
 host.apply({ systemPrompt: { section(s) { off = s; } } }, { enabled: false });
@@ -71,7 +71,7 @@ const plugin = moduleRecord.factory((name) => {
   assert.equal(name, 'react');
   return fakeReact;
 });
-const { encodeLatestPrediction, cleanPrediction, cleanCandidates, isActionableCandidate, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, ghostAnnouncement, extractPrediction, layoutFromRects } = plugin.__nextTurnTest;
+const { encodeLatestPrediction, cleanPrediction, cleanCandidates, isActionableCandidate, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, ghostAnnouncement, extractPrediction, layoutFromRects, candidateFeatures, updatePreferenceProfile, normalizePersonalization, rerankPredictions, describePersonalization, readPersonalization, clearPersonalization, PERSONALIZATION_KEY } = plugin.__nextTurnTest;
 
 const registrations = [];
 const formEffects = [];
@@ -107,7 +107,7 @@ assert.equal(await settingsInjected.setGhostField('enabled', false), true);
 assert.equal(await settingsInjected.resetGhostSettings(), true);
 assert.deepEqual(formEffects, [
   ['set', 'enabled', false],
-  ['unset', 'enabled'], ['unset', 'maxPredictionChars'], ['unset', 'showKeyHint'], ['unset', 'acceptKey'], ['unset', 'actionableOnly'],
+  ['unset', 'enabled'], ['unset', 'maxPredictionChars'], ['unset', 'showKeyHint'], ['unset', 'acceptKey'], ['unset', 'actionableOnly'], ['unset', 'personalization'],
 ]);
 
 const settled = {
@@ -140,6 +140,24 @@ assert.equal(isActionableCandidate('所以多候選其實不會多太多錢？')
 assert.equal(isActionableCandidate('這個看起來很酷'), false);
 assert.match(host.buildInstruction(140, true), /ACTIONABLE-ONLY SETTING IS ON/);
 assert.doesNotMatch(host.NEXT_TURN_INSTRUCTION, /ACTIONABLE-ONLY SETTING IS ON/);
+{
+  let learned = normalizePersonalization(null);
+  const conciseAction = candidateFeatures('先跑整合測試');
+  const wordyQuestion = candidateFeatures('所以我們現在是不是應該要先討論一下下一步要怎麼做比較好？');
+  for (let i = 0; i < 3; i++) learned = updatePreferenceProfile(learned, conciseAction, [wordyQuestion], 'selection');
+  assert.equal(learned.samples, 3);
+  assert.equal(learned.selections, 3);
+  assert.ok(learned.weights.action > 0.5);
+  assert.ok(learned.weights.question < 0);
+  assert.deepEqual(Array.from(rerankPredictions(['所以我們現在是不是應該要先討論一下下一步要怎麼做比較好？', '先跑整合測試'], learned)),
+    ['先跑整合測試', '所以我們現在是不是應該要先討論一下下一步要怎麼做比較好？']);
+  assert.equal(rerankPredictions(['a', 'b'], normalizePersonalization(null))[0], 'a', 'fewer than three signals never rerank');
+  assert.match(describePersonalization(learned, 'zh-TW'), /偏好可執行指令/);
+  assert.match(describePersonalization(learned, 'en-US'), /actionable commands/);
+  const authored = updatePreferenceProfile(learned, candidateFeatures('好'), [conciseAction], 'authored');
+  assert.equal(authored.authored, 1);
+  assert.equal(authored.selections, 3);
+}
 {
   const ranked = { ...settled, data: { ...settled.data, blocks: [{ kind: 'text', text: 'Answer.\n\n[dsh-next-turn]: # "DSH_NEXT_TURN: 先跑測試 ⟂ 先補文件 ⟂ 先發版"' }] } };
   assert.equal(encodeLatestPrediction(snap(ranked)), 'assistant:turn7:step2\u0000先跑測試\u001f先補文件\u001f先發版');

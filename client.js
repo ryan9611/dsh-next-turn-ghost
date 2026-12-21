@@ -74,6 +74,139 @@ window.__ModuleLoader__.load({
       return zh || en;
     }
 
+    // Local personalization stores ONLY aggregate numeric feature weights and
+    // counters. Candidate/typed text never leaves this browser and is never
+    // written to localStorage.
+    const PERSONALIZATION_KEY = 'dsh-next-turn-ghost.personalization.v1';
+    const FEATURE_KEYS = ['concise', 'action', 'question', 'technical'];
+    const emptyPersonalization = () => ({
+      version: 1, samples: 0, selections: 0, authored: 0, dismissed: 0, updatedAt: 0,
+      weights: { concise: 0, action: 0, question: 0, technical: 0 },
+    });
+    const personalizationListeners = new Set();
+
+    function candidateFeatures(text) {
+      const s = String(text || '').trim();
+      const points = Array.from(s);
+      const compact = s.normalize('NFKC');
+      const latinOrCode = (compact.match(/[A-Za-z0-9_`./\\:[\]{}()<>+*=#-]/g) || []).length;
+      const technical = compact ? Math.min(1, latinOrCode / Math.max(1, Array.from(compact).length)) : 0;
+      return {
+        concise: Math.max(-1, Math.min(1, (100 - points.length) / 100)),
+        action: isActionableCandidate(s) ? 1 : 0,
+        question: /[?？]\s*$/u.test(s) ? 1 : 0,
+        technical,
+      };
+    }
+
+    function normalizePersonalization(raw) {
+      const base = emptyPersonalization();
+      if (!raw || typeof raw !== 'object' || raw.version !== 1) return base;
+      for (const key of ['samples', 'selections', 'authored', 'dismissed']) {
+        const n = Number(raw[key]);
+        base[key] = Number.isFinite(n) ? Math.max(0, Math.min(1e9, Math.trunc(n))) : 0;
+      }
+      base.updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : 0;
+      for (const key of FEATURE_KEYS) {
+        const n = Number(raw.weights && raw.weights[key]);
+        base.weights[key] = Number.isFinite(n) ? Math.max(-2, Math.min(2, n)) : 0;
+      }
+      return base;
+    }
+
+    function readPersonalization() {
+      try {
+        return normalizePersonalization(JSON.parse(window.localStorage.getItem(PERSONALIZATION_KEY) || 'null'));
+      } catch { return emptyPersonalization(); }
+    }
+
+    function notifyPersonalization(profile) {
+      for (const listener of personalizationListeners) { try { listener(profile); } catch {} }
+    }
+
+    function writePersonalization(profile) {
+      const clean = normalizePersonalization(profile);
+      try { window.localStorage.setItem(PERSONALIZATION_KEY, JSON.stringify(clean)); } catch {}
+      notifyPersonalization(clean);
+      return clean;
+    }
+
+    function subscribePersonalization(listener) {
+      personalizationListeners.add(listener);
+      return () => personalizationListeners.delete(listener);
+    }
+
+    function clearPersonalization() {
+      try { window.localStorage.removeItem(PERSONALIZATION_KEY); } catch {}
+      const empty = emptyPersonalization();
+      notifyPersonalization(empty);
+      return empty;
+    }
+
+    function updatePreferenceProfile(sourceProfile, chosenFeatures, rejectedFeatures, source = 'selection') {
+      const next = normalizePersonalization(sourceProfile);
+      if (!chosenFeatures || !rejectedFeatures.length) return next;
+      for (const key of FEATURE_KEYS) next.weights[key] *= 0.995;
+      const rate = source === 'authored' ? 0.18 : 0.4;
+      for (const other of rejectedFeatures) {
+        if (!other) continue;
+        for (const key of FEATURE_KEYS) {
+          next.weights[key] = Math.max(-2, Math.min(2, next.weights[key] + rate * (chosenFeatures[key] - other[key])));
+        }
+      }
+      next.samples++;
+      if (source === 'authored') next.authored++; else next.selections++;
+      next.updatedAt = Date.now();
+      return next;
+    }
+
+    function personalizationScore(text, profile) {
+      const f = candidateFeatures(text);
+      return FEATURE_KEYS.reduce((sum, key) => sum + f[key] * profile.weights[key], 0);
+    }
+
+    function rerankPredictions(predictions, profile) {
+      const p = normalizePersonalization(profile);
+      if (p.samples < 3 || predictions.length < 2) return predictions.slice();
+      const confidence = p.samples / (p.samples + 5);
+      const prior = [0.22, 0.12, 0.05];
+      return predictions.map((text, index) => ({ text, index, score: (prior[index] || 0) + confidence * personalizationScore(text, p) }))
+        .sort((a, b) => b.score - a.score || a.index - b.index).map(item => item.text);
+    }
+
+    function describePersonalization(profile, locale) {
+      const p = normalizePersonalization(profile);
+      const zh = /^zh(?:-|_|$)/i.test(String(locale || ''));
+      if (p.samples < 3) return zh ? `仍在累積訊號（${p.samples}／3）` : `Still learning (${p.samples}/3 signals)`;
+      const tags = [];
+      const add = (weight, en, tw) => { if (Math.abs(weight) >= 0.55) tags.push(zh ? tw(weight > 0) : en(weight > 0)); };
+      add(p.weights.concise, yes => yes ? 'shorter wording' : 'richer detail', yes => yes ? '偏好精簡' : '偏好較完整');
+      add(p.weights.action, yes => yes ? 'actionable commands' : 'discussion prompts', yes => yes ? '偏好可執行指令' : '偏好討論式問句');
+      add(p.weights.question, yes => yes ? 'questions' : 'statements', yes => yes ? '偏好提問' : '偏好直述句');
+      add(p.weights.technical, yes => yes ? 'technical terms/symbols' : 'plain language', yes => yes ? '保留技術詞' : '偏好白話');
+      return tags.length ? tags.join(zh ? '、' : ', ') : (zh ? '尚未形成明顯偏好' : 'No strong preference yet');
+    }
+
+    function rememberAcceptance(index, predictions, enabled) {
+      if (!enabled || index <= 0 || !predictions[index]) return;
+      const chosen = candidateFeatures(predictions[index]);
+      const rejected = predictions.filter((_, i) => i !== index).map(candidateFeatures);
+      writePersonalization(updatePreferenceProfile(readPersonalization(), chosen, rejected, 'selection'));
+    }
+
+    function rememberAuthored(text, predictions, enabled) {
+      if (!enabled || !String(text || '').trim() || !predictions.length) return;
+      writePersonalization(updatePreferenceProfile(readPersonalization(), candidateFeatures(text), predictions.map(candidateFeatures), 'authored'));
+    }
+
+    function rememberDismissal(enabled) {
+      if (!enabled) return;
+      const p = readPersonalization();
+      p.dismissed++;
+      p.updatedAt = Date.now();
+      writePersonalization(p);
+    }
+
     function candidatesTooSimilar(a, b) {
       const norm = s => s.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}\p{Z}\s]/gu, '') || s.trim();
       const na = norm(a);
@@ -150,6 +283,8 @@ window.__ModuleLoader__.load({
         lengthTitle: 'Prediction length limit', lengthDesc: 'Sent to the conversation model as a soft target and enforced as the hard display cap. Output is never longer than 300 Unicode characters.',
         characters: 'characters', keyHintTitle: 'Show the acceptance keycap', keyHintDesc: 'Show the selected acceptance keycap beside a ghost suggestion on wide composers. That key still works when the keycap is hidden.',
         actionableTitle: 'Only show actionable candidates', actionableDesc: 'Experimental lexical filter: hide acknowledgements, echo questions and observations without an executable next action. If none remain, no ghost is shown. May hide valid discussion prompts.',
+        personalizationTitle: 'Learn locally from my choices', personalizationDesc: 'Personalizes candidate ranking on this device using aggregate numeric features only. Selecting a lower-ranked candidate or typing and sending your own wording supplies learning signals; raw text is never stored by personalization.',
+        learnedLabel: 'What has been learned', clearLearned: 'Clear learned data', clearLearnedDesc: 'Delete local preference weights and counters. Settings are unchanged.',
         acceptTitle: 'Acceptance key', acceptDesc: 'Key that turns the ghost suggestion into editable draft text without sending.', acceptTab: 'Tab (recommended)', acceptRight: '→ Right arrow',
         reset: 'Restore defaults', resetDesc: 'Clear all overrides for this plugin and inherit its defaults.',
         loading: 'Loading settings…', unavailable: 'This profile does not expose the plugin settings form.', readonly: 'Settings are read-only in this window.',
@@ -162,6 +297,8 @@ window.__ModuleLoader__.load({
         lengthTitle: '預測長度上限', lengthDesc: '同時作為模型指示的軟目標與畫面的硬上限；實際輸出永不超過這個 Unicode 字元數，最高 300。',
         characters: '字元', keyHintTitle: '顯示採納鍵帽', keyHintDesc: '寬版輸入框建議旁顯示目前採納鍵帽。鍵帽收起時所選按鍵仍有效。',
         actionableTitle: '只顯示可行動候選', actionableDesc: '實驗性字面過濾：隱藏確認詞、回音反問與沒有可執行下一步的觀察句；全部被過濾時不顯示灰字。可能藏掉有價值的討論提問。',
+        personalizationTitle: '在本機從我的選擇學習', personalizationDesc: '只以彙總的數值特徵在本機調整候選排序。主動選較後候選、或親手輸入並送出時提供訊號；個人化不會保存原始句子。',
+        learnedLabel: '目前學到的偏好', clearLearned: '清除學習資料', clearLearnedDesc: '刪除本機偏好權重與計數，不改動外掛設定。',
         acceptTitle: '採納按鍵', acceptDesc: '把灰字建議插入成可編輯草稿、不直接送出的按鍵。', acceptTab: 'Tab（推薦）', acceptRight: '→ 右方向鍵',
         reset: '恢復預設值', resetDesc: '清除這個外掛在本 profile 的全部覆寫值。',
         loading: '正在讀取設定…', unavailable: '目前 profile 沒有提供此外掛的設定表單。', readonly: '這個視窗的設定為唯讀。',
@@ -287,11 +424,14 @@ window.__ModuleLoader__.load({
       const showKeyHint = value.showKeyHint !== false;
       const acceptKey = normalizeAcceptKey(value.acceptKey);
       const actionableOnly = value.actionableOnly === true;
+      const personalization = value.personalization !== false;
       const [lengthDraft, setLengthDraft] = useState(String(currentLength));
       const [busy, setBusy] = useState('');
       const [error, setError] = useState('');
       const inFlight = useRef(false);
       const currentLengthRef = useRef(currentLength);
+      const [learnedProfile, setLearnedProfile] = useState(() => readPersonalization());
+      useEffect(() => subscribePersonalization(setLearnedProfile), []);
 
       useEffect(() => { setLengthDraft(String(currentLength)); }, [currentLength]);
       useEffect(() => { currentLengthRef.current = currentLength; }, [currentLength]);
@@ -437,8 +577,22 @@ window.__ModuleLoader__.load({
           ),
           toggle('actionableOnly', actionableOnly)
         ),
+        h('div', { style: SETTINGS_STYLE.card },
+          h('div', { style: SETTINGS_STYLE.copy },
+            h('div', { style: SETTINGS_STYLE.label }, labels.personalizationTitle),
+            h('div', { style: SETTINGS_STYLE.desc }, labels.personalizationDesc),
+            h('div', { style: SETTINGS_STYLE.desc, 'data-dsh-next-turn-learned': 'summary' },
+              `${labels.learnedLabel}: ${describePersonalization(learnedProfile, uiLocale())} · ${learnedProfile.samples} signals (${learnedProfile.selections} selection, ${learnedProfile.authored} typed, ${learnedProfile.dismissed} dismissed)`)
+          ),
+          toggle('personalization', personalization)
+        ),
         h('div', { style: SETTINGS_STYLE.footer },
-          h('div', { style: SETTINGS_STYLE.desc }, busy ? labels.saving : labels.resetDesc),
+          h('div', { style: SETTINGS_STYLE.desc }, busy ? labels.saving : labels.clearLearnedDesc),
+          h('button', {
+            type: 'button', disabled: learnedProfile.samples === 0 && learnedProfile.dismissed === 0,
+            onClick: () => setLearnedProfile(clearPersonalization()),
+            'data-dsh-next-turn-setting': 'clearLearned', style: SETTINGS_STYLE.reset(false),
+          }, labels.clearLearned),
           h('button', {
             type: 'button', disabled, onClick: () => { void reset(); },
             'data-dsh-next-turn-setting': 'reset', style: SETTINGS_STYLE.reset(disabled),
@@ -579,12 +733,15 @@ window.__ModuleLoader__.load({
       const enabled = preferences.enabled !== false;
       const showKeyHint = preferences.showKeyHint !== false;
       const acceptKey = normalizeAcceptKey(preferences.acceptKey);
+      const personalizationEnabled = preferences.personalization !== false;
       const [retiredKey, setRetiredKey] = useState(null);
       const [layout, setLayout] = useState(null);
       const [candidateIndex, setCandidateIndex] = useState(0);
       const anchorRef = useRef(null);
       const lastKeyRef = useRef(null);
       const composingUntilRef = useRef(0);
+      const lastTypedRef = useRef('');
+      const acceptedDraftRef = useRef('');
 
       let activeKey = '';
       let predictions = [];
@@ -596,6 +753,7 @@ window.__ModuleLoader__.load({
           predictions = encoded.slice(cut + 1).split(CANDIDATE_UNIT)
             .map(text => cleanPrediction(text, limit)).filter(Boolean);
           if (preferences.actionableOnly === true) predictions = predictions.filter(isActionableCandidate);
+          if (personalizationEnabled) predictions = rerankPredictions(predictions, readPersonalization());
         }
       }
       const candidateCount = predictions.length;
@@ -613,6 +771,25 @@ window.__ModuleLoader__.load({
         attachmentIds,
       });
       useEffect(() => { setCandidateIndex(0); }, [activeKey]);
+      useEffect(() => {
+        if (draft.trim()) {
+          lastTypedRef.current = draft;
+          if (acceptedDraftRef.current && draft.trim() !== acceptedDraftRef.current) acceptedDraftRef.current = '';
+        } else if (!running) {
+          lastTypedRef.current = '';
+        }
+      }, [draft, running]);
+      useEffect(() => {
+        if (!running || !lastTypedRef.current) return;
+        const typed = lastTypedRef.current;
+        lastTypedRef.current = '';
+        if (acceptedDraftRef.current && typed.trim() === acceptedDraftRef.current) {
+          acceptedDraftRef.current = '';
+          return;
+        }
+        acceptedDraftRef.current = '';
+        rememberAuthored(typed, predictions, personalizationEnabled);
+      }, [running]);
 
       // Measure the actual editor line instead of assuming fixed CSS padding.
       // ResizeObserver/listeners replace a body-wide MutationObserver: no work
@@ -688,7 +865,11 @@ window.__ModuleLoader__.load({
         try {
           const span = inputActions.captureInsertion();
           const ok = inputActions.insertText(prediction, span);
-          if (ok) setRetiredKey(activeKey);
+          if (ok) {
+            acceptedDraftRef.current = prediction;
+            rememberAcceptance(selectedIndex, predictions, personalizationEnabled);
+            setRetiredKey(activeKey);
+          }
           return ok;
         } catch (error) {
           console.warn('[dsh-next-turn-ghost] composer insertion failed', error);
@@ -721,6 +902,7 @@ window.__ModuleLoader__.load({
           if (event.key === 'Escape') {
             event.preventDefault();
             event.stopPropagation();
+            rememberDismissal(personalizationEnabled);
             setRetiredKey(activeKey);
             return;
           }
@@ -738,6 +920,8 @@ window.__ModuleLoader__.load({
             if (!ok) return;
             event.preventDefault();
             event.stopPropagation();
+            acceptedDraftRef.current = prediction;
+            rememberAcceptance(selectedIndex, predictions, personalizationEnabled);
             setRetiredKey(activeKey);
           } catch (error) {
             console.warn('[dsh-next-turn-ghost] composer insertion failed', error);
@@ -750,7 +934,7 @@ window.__ModuleLoader__.load({
           window.removeEventListener('compositionend', onCompositionEnd, true);
           window.removeEventListener('keydown', onKeyDown, true);
         };
-      }, [visible, prediction, activeKey, acceptKey, candidateCount, inputActions]);
+      }, [visible, prediction, activeKey, acceptKey, candidateCount, inputActions, selectedIndex, personalizationEnabled]);
 
       if (!visible) return null;
       const locale = uiLocale();
@@ -818,12 +1002,13 @@ window.__ModuleLoader__.load({
               form.unset('showKeyHint'),
               form.unset('acceptKey'),
               form.unset('actionableOnly'),
+              form.unset('personalization'),
             ]).then(results => results.every(Boolean)),
           }),
         }, NextTurnSettings))));
       },
       // Pure helpers exposed for offline tests; not used by the slot runtime.
-      __nextTurnTest: { encodeLatestPrediction, cleanPrediction, cleanCandidates, isLowInformationCandidate, isActionableCandidate, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, ghostAnnouncement, extractPrediction, layoutFromRects, NextTurnGhost, NextTurnSettings },
+      __nextTurnTest: { encodeLatestPrediction, cleanPrediction, cleanCandidates, isLowInformationCandidate, isActionableCandidate, ghostVisibility, composerLabels, settingsLabels, clampLength, normalizeAcceptKey, ghostAnnouncement, extractPrediction, layoutFromRects, NextTurnGhost, NextTurnSettings, PERSONALIZATION_KEY, candidateFeatures, updatePreferenceProfile, normalizePersonalization, rerankPredictions, describePersonalization, readPersonalization, clearPersonalization },
     };
   },
 });

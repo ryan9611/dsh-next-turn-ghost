@@ -937,13 +937,13 @@ test('DEFECT one-character: 無 and 无 are legitimate one-character replies, no
 // ---------------------------------------------------------------------------
 test('host: default config is complete and frozen', () => {
   const result = host.normalizeConfig();
-  assert.deepEqual({ ...result }, { enabled: true, maxPredictionChars: 140, showKeyHint: true, acceptKey: 'Tab', actionableOnly: false });
+  assert.deepEqual({ ...result }, { enabled: true, maxPredictionChars: 140, showKeyHint: true, acceptKey: 'Tab', actionableOnly: false, personalization: true });
   assert.equal(Object.isFrozen(result), true);
-  assert.deepEqual({ ...host.DEFAULT_CONFIG }, { enabled: true, maxPredictionChars: 140, showKeyHint: true, acceptKey: 'Tab', actionableOnly: false });
+  assert.deepEqual({ ...host.DEFAULT_CONFIG }, { enabled: true, maxPredictionChars: 140, showKeyHint: true, acceptKey: 'Tab', actionableOnly: false, personalization: true });
 });
 test('host: null, primitive, and empty configs inherit defaults', () => {
   for (const value of [null, undefined, 'text', 12, true, {}, []]) {
-    assert.deepEqual({ ...host.normalizeConfig(value) }, { enabled: true, maxPredictionChars: 140, showKeyHint: true, acceptKey: 'Tab', actionableOnly: false });
+    assert.deepEqual({ ...host.normalizeConfig(value) }, { enabled: true, maxPredictionChars: 140, showKeyHint: true, acceptKey: 'Tab', actionableOnly: false, personalization: true });
   }
 });
 test('host: only strict false disables enabled and showKeyHint', () => {
@@ -991,9 +991,9 @@ test('host: volatile config references are read on every normalizeConfig call', 
     showKeyHint: { get: () => hint },
     acceptKey: { get: () => accept },
   };
-  assert.deepEqual({ ...host.normalizeConfig(config) }, { enabled: true, maxPredictionChars: 180, showKeyHint: true, acceptKey: 'Right', actionableOnly: false });
+  assert.deepEqual({ ...host.normalizeConfig(config) }, { enabled: true, maxPredictionChars: 180, showKeyHint: true, acceptKey: 'Right', actionableOnly: false, personalization: true });
   enabled = false; max = 250; hint = false; accept = 'Tab';
-  assert.deepEqual({ ...host.normalizeConfig(config) }, { enabled: false, maxPredictionChars: 250, showKeyHint: false, acceptKey: 'Tab', actionableOnly: false });
+  assert.deepEqual({ ...host.normalizeConfig(config) }, { enabled: false, maxPredictionChars: 250, showKeyHint: false, acceptKey: 'Tab', actionableOnly: false, personalization: true });
   max = 1;
   assert.equal(host.normalizeConfig(config).maxPredictionChars, 20);
 });
@@ -1004,7 +1004,7 @@ test('host: throwing or nullish volatile getters fall back per field', () => {
     showKeyHint: { get: () => null },
     acceptKey: { get: () => undefined },
   };
-  assert.deepEqual({ ...host.normalizeConfig(config) }, { enabled: true, maxPredictionChars: 140, showKeyHint: true, acceptKey: 'Tab', actionableOnly: false });
+  assert.deepEqual({ ...host.normalizeConfig(config) }, { enabled: true, maxPredictionChars: 140, showKeyHint: true, acceptKey: 'Tab', actionableOnly: false, personalization: true });
 });
 test('host: normalized config is a fresh frozen object', () => {
   const config = { enabled: false };

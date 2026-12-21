@@ -15,7 +15,7 @@ export const SECTION_NAME = 'local:next-turn-ghost';
 export const SECTION_ORDER = 9950;
 export const MARKER_KEY = 'DSH_NEXT_TURN';
 export const SETTINGS_NAMESPACE = 'dsh-next-turn-ghost';
-export const DEFAULT_CONFIG = Object.freeze({ enabled: true, maxPredictionChars: 140, showKeyHint: true, acceptKey: 'Tab', actionableOnly: false });
+export const DEFAULT_CONFIG = Object.freeze({ enabled: true, maxPredictionChars: 140, showKeyHint: true, acceptKey: 'Tab', actionableOnly: false, personalization: true });
 
 /**
  * Config-derived live preferences. `.volatile()` fields are projected by the
@@ -29,6 +29,7 @@ export const Config = z.object({
   showKeyHint: z.boolean().default(true).volatile(),
   acceptKey: z.string().default('Tab').volatile(),
   actionableOnly: z.boolean().default(false).volatile(),
+  personalization: z.boolean().default(true).volatile(),
 });
 
 const readConfigValue = (value, fallback) => {
@@ -48,11 +49,12 @@ export function normalizeConfig(config) {
   const showKeyHint = readConfigValue(source.showKeyHint, true) !== false;
   const acceptKey = readConfigValue(source.acceptKey, 'Tab') === 'Right' ? 'Right' : 'Tab';
   const actionableOnly = readConfigValue(source.actionableOnly, false) === true;
+  const personalization = readConfigValue(source.personalization, true) !== false;
   const raw = Number(readConfigValue(source.maxPredictionChars, DEFAULT_CONFIG.maxPredictionChars));
   const maxPredictionChars = Number.isFinite(raw)
     ? Math.max(20, Math.min(300, Math.trunc(raw)))
     : DEFAULT_CONFIG.maxPredictionChars;
-  return Object.freeze({ enabled, maxPredictionChars, showKeyHint, acceptKey, actionableOnly });
+  return Object.freeze({ enabled, maxPredictionChars, showKeyHint, acceptKey, actionableOnly, personalization });
 }
 
 /**

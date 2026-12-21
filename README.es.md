@@ -2,9 +2,10 @@
 
 [English](README.md) | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md)
 
-**Versión 0.9.3** · MIT · Complemento Web/Desktop para DeepSeek Harness
+**Versión 0.10.0** · MIT · Complemento Web/Desktop para DeepSeek Harness
 
 El mismo modelo que responde añade al final una definición Markdown oculta con posibles mensajes siguientes; el compositor vacío los muestra como texto fantasma. Sin segunda inferencia, modelo auxiliar, clave API, telemetría ni endpoint externo.
+- **Personalización local (v0.10):** aprende de elegir activamente un candidato de menor rango y de texto escrito y enviado. Solo guarda pesos y contadores numéricos agregados en localStorage, nunca texto original; menos de 3 señales no reordena. Ajustes permite ver y borrar lo aprendido.
 
 ## Funciones
 
