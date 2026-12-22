@@ -182,3 +182,7 @@ Public releases begin at **v0.2.0**. The `0.1.x` entries were local prototype it
 
 ## v0.12.0
 - Completes opt-in history bootstrap bridge: authenticated Host POST route `/api/dsh-next-turn-ghost.history-bootstrap` uses official connection.fetch.register + sessionQuery scanner; Client settings button invokes same-origin POST, validates aggregate-only response, persists numeric profile. No raw history crosses route or is stored. Scanner caps 200 newest sessions/500 messages/10 years; aborts with request signal. UI test still requires authenticated live roundtrip.
+
+## v0.12.1
+- Fix real session formatting drift: accept multi-candidate definitions where each candidate has separate quotes around it, e.g. `# "A" ⟂ "B" ⟂ "C"`, returning the ranked texts for the normal parser/UI.
+- Strengthen Host guidance: exactly one outer pair of double quotes around the ENTIRE list; never quote candidates separately; delimiter stays inside quote. Actual Hermes raw turn regression added. No change to pending market PR pinned v0.12.0.

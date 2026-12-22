@@ -23,6 +23,10 @@ window.__ModuleLoader__.load({
     // CommonMark allows at most three leading spaces for a top-level
     // definition. Four spaces is an indented code block, never a prediction.
     const LINK_RE = /^ {0,3}\[dsh-next-turn\]:[ \t]*#[ \t]*(?:"[ \t]*(?:DSH_NEXT_TURN[ \t]*[:：][ \t]*)?([^\r\n"]*?)[ \t]*"|'[ \t]*(?:DSH_NEXT_TURN[ \t]*[:：][ \t]*)?([^\r\n']*?)[ \t]*'|\([ \t]*(?:DSH_NEXT_TURN[ \t]*[:：][ \t]*)?([^\r\n)]*?)[ \t]*\))[ \t]*$/i;
+    // Models sometimes quote every candidate separately, which is not valid
+    // CommonMark but is unambiguous. Accept it so a formatting drift does not
+    // silently suppress the entire ranked list.
+    const QUOTED_LIST_RE = /^ {0,3}\[dsh-next-turn\]:[ \t]*#[ \t]*"([^"\r\n]+)"(?:[ \t]*\u27c2[ \t]*"([^"\r\n]+)")+[ \t]*$/iu;
 
     function cleanPrediction(raw, maxChars = MAX_CHARS) {
       let s = String(raw || '').replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
@@ -743,6 +747,11 @@ window.__ModuleLoader__.load({
     function extractPrediction(raw) {
       const lines = unfencedLines(raw);
       for (let i = lines.length - 1; i >= 0; i--) {
+        const quotedList = lines[i].match(QUOTED_LIST_RE);
+        if (quotedList) {
+          return lines[i].replace(/^ {0,3}\[dsh-next-turn\]:[ \t]*#[ \t]*/i, '')
+            .split(/\s*\u27c2\s*/u).map(part => part.trim().replace(/^"|"$/g, '').replace(KEY_PREFIX_RE, '').trim()).join(' \u27c2 ');
+        }
         const link = lines[i].match(LINK_RE);
         if (link) {
           const candidate = link[1] ?? link[2] ?? link[3] ?? '';

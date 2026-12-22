@@ -174,6 +174,11 @@ assert.doesNotMatch(host.NEXT_TURN_INSTRUCTION, /ACTIONABLE-ONLY SETTING IS ON/)
   assert.equal(encodeLatestPrediction(snap(ranked)), 'assistant:turn7:step2\u0000先跑測試\u001f先補文件\u001f先發版');
 }
 {
+  const malformed = { ...settled, data: { ...settled.data, blocks: [{ kind: 'text', text: 'Answer.\n\n[dsh-next-turn]: # "先做一鍵腳本，順手補完驗收。" ⟂ "幫我安裝 Ollama 和 Whisper，升級摘要與逐字稿。" ⟂ "現在這樣就好，先告訴我怎麼開來用。"' }] } };
+  assert.equal(encodeLatestPrediction(snap(malformed)), 'assistant:turn7:step2\u0000先做一鍵腳本，順手補完驗收。\u001f幫我安裝 Ollama 和 Whisper，升級摘要與逐字稿。\u001f現在這樣就好，先告訴我怎麼開來用。', 'separately quoted ranked candidates are accepted');
+  assert.match(host.buildInstruction(140), /ONE pair of straight double quotes that wraps the ENTIRE list/);
+}
+{
   const withCode = { ...settled, data: { ...settled.data, blocks: [{ kind: 'text', text: 'Answer.\n\n[dsh-next-turn]: # "DSH_NEXT_TURN: 下一步解 `.eimg` 格式 ⟂ 先建立媒體索引 ⟂ 先寫報告"' }] } };
   assert.equal(encodeLatestPrediction(snap(withCode)), 'assistant:turn7:step2\u0000下一步解 `.eimg` 格式\u001f先建立媒體索引\u001f先寫報告',
     'a valid definition may contain balanced inline-code backticks inside its title');
