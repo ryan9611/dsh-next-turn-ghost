@@ -186,3 +186,7 @@ Public releases begin at **v0.2.0**. The `0.1.x` entries were local prototype it
 ## v0.12.1
 - Fix real session formatting drift: accept multi-candidate definitions where each candidate has separate quotes around it, e.g. `# "A" ⟂ "B" ⟂ "C"`, returning the ranked texts for the normal parser/UI.
 - Strengthen Host guidance: exactly one outer pair of double quotes around the ENTIRE list; never quote candidates separately; delimiter stays inside quote. Actual Hermes raw turn regression added. No change to pending market PR pinned v0.12.0.
+
+## v0.12.2
+- Diagnosed Hermes turns 156/157 missing ghost: valid system section still assembled, but model omitted all [dsh-next-turn] bytes from raw replies. Client cannot infer omitted prediction; no parser change needed.
+- Strengthen Host instruction with mandatory first line, tool-heavy final emission requirement and final self-check. Regression documents omitted raw returns empty.

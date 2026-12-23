@@ -177,6 +177,13 @@ assert.doesNotMatch(host.NEXT_TURN_INSTRUCTION, /ACTIONABLE-ONLY SETTING IS ON/)
   const malformed = { ...settled, data: { ...settled.data, blocks: [{ kind: 'text', text: 'Answer.\n\n[dsh-next-turn]: # "先做一鍵腳本，順手補完驗收。" ⟂ "幫我安裝 Ollama 和 Whisper，升級摘要與逐字稿。" ⟂ "現在這樣就好，先告訴我怎麼開來用。"' }] } };
   assert.equal(encodeLatestPrediction(snap(malformed)), 'assistant:turn7:step2\u0000先做一鍵腳本，順手補完驗收。\u001f幫我安裝 Ollama 和 Whisper，升級摘要與逐字稿。\u001f現在這樣就好，先告訴我怎麼開來用。', 'separately quoted ranked candidates are accepted');
   assert.match(host.buildInstruction(140), /ONE pair of straight double quotes that wraps the ENTIRE list/);
+  assert.match(host.buildInstruction(140), /MANDATORY FINAL STEP/);
+  assert.match(host.buildInstruction(140), /tool-heavy work/);
+  assert.match(host.buildInstruction(140), /FINAL SELF-CHECK before stopping/);
+  // Actual Hermes turn-157 omission: no definition bytes means no client can
+  // display a suggestion; verify that diagnosis remains empty rather than stale.
+  const omitted = { ...settled, data: { ...settled.data, blocks: [{ kind: 'text', text: '完成工具工作並回報結果。' }] } };
+  assert.equal(encodeLatestPrediction(snap(omitted)), '', 'an omitted definition cannot be recovered client-side');
 }
 {
   const withCode = { ...settled, data: { ...settled.data, blocks: [{ kind: 'text', text: 'Answer.\n\n[dsh-next-turn]: # "DSH_NEXT_TURN: 下一步解 `.eimg` 格式 ⟂ 先建立媒體索引 ⟂ 先寫報告"' }] } };

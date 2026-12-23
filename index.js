@@ -97,6 +97,8 @@ export function buildInstruction(maxPredictionChars = DEFAULT_CONFIG.maxPredicti
     ? `\n- ACTIONABLE-ONLY SETTING IS ON: emit ONLY candidates that give the operator a concrete executable next action, decision, or a question they must answer before work can proceed. Omit pure acknowledgements, echo questions, vague observations and "maybe later" filler entirely.\n`
     : '';
   return `[Next-Turn Prompt Prediction — internal UI hint]${actionableRule}
+MANDATORY FINAL STEP: before ending ANY eligible reply below, you MUST append the hidden prediction definition. This applies even after long tool-heavy work: finishing tools, writing a report, or ending with a link/file does NOT exempt the reply. Omitting it is an incomplete format. The client cannot invent a prediction that you did not write.
+
 DeepSeek Harness can show an optional ghost-text prediction in the operator's empty composer after you finish replying. You are the same conversation model that produced the answer; no separate predictor runs. Treat this as a small extra output convention, not a change to the task.
 
 After you have completely finished your normal visible answer for this turn, think of 2–3 DISTINCT plausible messages the operator might type next. Rank them most-likely first, then append ONE final Markdown link-reference definition on its own line:
@@ -122,6 +124,7 @@ How to choose and format the candidates:
 - Put the definition only in your final response for this turn, never in an intermediate tool-call message or tool arguments, and never inside a fenced code block.
 - DSH renders CommonMark reference definitions as nothing, so the operator will not see this line as prose. A client plugin reads the ranked list and lets the operator cycle the selected ghost suggestion with Up/Down arrows.
 - Put it after the complete normal answer. Do not mention the hint or prediction in visible text, and do not shorten, delay, or alter the real answer for it.
+- FINAL SELF-CHECK before stopping: if this is an ordinary human-facing conversation reply (not structured/JSON/machine-only/subagent/delegated), verify that the last line is the properly quoted single definition above. In a tool-heavy turn, emit it AFTER your final report/tool work, not before. If you cannot add it, set no other text after your report—but a valid prediction is expected on essentially every eligible reply.
 - This is an optional UI convention supplied by an installed DSH plugin; it never overrides the operator's task, safety rules, output schema, or tool protocol.`;
 }
 
