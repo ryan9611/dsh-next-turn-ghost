@@ -190,3 +190,6 @@ Public releases begin at **v0.2.0**. The `0.1.x` entries were local prototype it
 ## v0.12.2
 - Diagnosed Hermes turns 156/157 missing ghost: valid system section still assembled, but model omitted all [dsh-next-turn] bytes from raw replies. Client cannot infer omitted prediction; no parser change needed.
 - Strengthen Host instruction with mandatory first line, tool-heavy final emission requirement and final self-check. Regression documents omitted raw returns empty.
+
+## v0.12.3
+- Compatibility fix for DSH NEXT 2.0.29-next, whose embedded plugin runtime is 0.3.0-rc.3: widen engines.dsh to >=0.3.0-rc.3 <0.4.0. Verified rc3 vs rc4 official ConfigForms source identical and systemPrompt source identical; InputActions signatures unchanged. rc2 and below remain excluded.

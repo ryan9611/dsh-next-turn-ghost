@@ -10,7 +10,7 @@ This policy covers the DSH Next-Turn Ghost plugin published from [ryan9611/dsh-n
 | `0.6.0` and earlier public releases | Not backported; upgrade to the latest release |
 | `0.1.x` | Pre-public local prototypes; not supported |
 
-Security fixes land in the latest published release line. The plugin targets DeepSeek Harness `>=0.3.0-rc.4 <0.4.0` on Web/Desktop and needs Node.js 22 or newer for tests and the cleanup CLI.
+Security fixes land in the latest published release line. The plugin targets DeepSeek Harness `>=0.3.0-rc.3 <0.4.0` on Web/Desktop and needs Node.js 22 or newer for tests and the cleanup CLI.
 
 ## Reporting a vulnerability
 
